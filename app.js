@@ -476,6 +476,20 @@ async function showLastMonthOnce(){
  }catch(e){console.warn('順位画像生成に失敗',e);notify('先月の順位画像を作成できませんでした');}
 }
 
+// Detect dark status/navigation bars only at the outer edges; keep the upload unchanged.
+function finishOCRBounds(bitmap){
+  const w=bitmap.width,h=bitmap.height;
+  const c=document.createElement('canvas');c.width=Math.min(w,256);c.height=h;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(bitmap,0,0,c.width,h);
+  const data=ctx.getImageData(0,0,c.width,h).data;
+  const dark=y=>{let n=0;for(let x=0;x<c.width;x++){const i=(y*c.width+x)*4;if(Math.max(data[i],data[i+1],data[i+2])<45)n++;}return n/c.width>=.72;};
+  const limit=Math.floor(h*.12), minimum=Math.max(4,Math.round(h*.008));
+  function edge(reverse){let last=0,run=0;for(let i=0;i<limit;i++){if(dark(reverse?h-1-i:i)){last=i+1;run=0;}else if(++run>=Math.max(5,Math.round(h*.006)))break;}return last>=minimum&&last<limit?last:0;}
+  const top=edge(false),bottom=edge(true);
+  return {top,height:h-top-bottom};
+}
+
 async function verifyFinishImage(file){
   if(!file || !file.type.startsWith('image/'))throw Error('画像を選択してください');
   if(file.size>12*1024*1024)throw Error('画像は12MB以下にしてください');
@@ -530,8 +544,8 @@ async function verifyFinishImage(file){
 
   const bitmap=await decodeImage(file);
   try{
-    const w=bitmap.width,h=bitmap.height;
-    if(w<250||h<400)throw Error('画像の解像度が低すぎます');
+    const w=bitmap.width,fullHeight=bitmap.height;
+    if(w<250||fullHeight<400)throw Error('画像の解像度が低すぎます');
     // Relative coordinates work with different phone and tablet resolutions.
     const regions=[
       // English stage label at the upper-left of the supplied screenshot.
@@ -548,6 +562,12 @@ async function verifyFinishImage(file){
       {x:.30,y:.10,w:.70,h:.68,lang:'jpn',type:'mega'}
     ];
     let successfulOCR=0,lastOCRError;
+    let bounds={top:0,height:fullHeight};
+    try{bounds=finishOCRBounds(bitmap)}catch(e){console.warn("Black bar detection failed",e)}
+    const frames=[bounds];
+    if(bounds.top||bounds.height!==fullHeight)frames.push({top:0,height:fullHeight});
+    for(const frame of frames){
+    const h=frame.height;
     for(const r of regions){
       const x=Math.round(w*r.x),y=Math.round(h*r.y);
       const rw=Math.min(w-x,Math.round(w*r.w)),rh=Math.min(h-y,Math.round(h*r.h));
@@ -557,7 +577,7 @@ async function verifyFinishImage(file){
       canvas.height=Math.max(1,Math.round(rh*scale));
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       if(!ctx)throw Error('画像を処理できませんでした');
-      ctx.drawImage(bitmap,x,y,rw,rh,0,0,canvas.width,canvas.height);
+      ctx.drawImage(bitmap,x,y+frame.top,rw,rh,0,0,canvas.width,canvas.height);
       const original=ctx.getImageData(0,0,canvas.width,canvas.height);
       for(const mode of ['normal','brighten','contrast']){
         if(mode!=='normal'){
@@ -584,6 +604,7 @@ async function verifyFinishImage(file){
           if(recognized(result.data?.text,r.type))return true;
         }catch(e){lastOCRError=e;console.warn('OCR attempt failed',e)}
       }
+    }
     }
     if(!successfulOCR&&lastOCRError)throw Error('文字認識処理に失敗しました：'+(lastOCRError.message||lastOCRError));
     throw Error('「PR60」「SM60」「メガレックウザ」「Mega Rayquaza」を確認できませんでした。ステージ名かボス名がはっきり写った完走画像を選択してください');
