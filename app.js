@@ -129,7 +129,7 @@ async function saveCard(){
     notify('ログインカード画像を長押しして保存してください');
   }catch(e){notify('画像生成に失敗：'+errorText(e))}
 }
-async function load(){const [ps,us]=await Promise.all([getDocs(collection(db,'posts')),getDocs(collection(db,'profiles'))]);posts=ps.docs.map(d=>({id:d.id,...d.data()})).filter(p=>categories.includes(p.category)&&Number.isInteger(p.moves));profiles=Object.fromEntries(us.docs.map(d=>[d.id,d.data()]));render();if(uxMode)await uxLoad()}
+async function load(){const [ps,us]=await Promise.all([getDocs(collection(db,'posts')),getDocs(collection(db,'profiles'))]);posts=ps.docs.map(d=>({id:d.id,...d.data()})).filter(p=>categories.includes(p.category)&&Number.isInteger(p.moves));profiles=Object.fromEntries(us.docs.map(d=>[d.id,d.data()]));unreadLoaded=true;render();if(uxMode)await uxLoad()}
 function sorted(arr){return [...arr].sort((a,b)=>b.moves-a.moves||dateOf(a)-dateOf(b))}
 function ranking(cat,month=null,bestOnly=false){
  const filtered=sorted(posts.filter(p=>(!cat||p.category===cat)&&(!month||monthKey(dateOf(p))===month)));
@@ -182,7 +182,7 @@ function postRateGains(uid){
  return gains;
 }
 const rateTiers=[{threshold:1000,label:'青レート Lv1'},{threshold:2000,label:'青レート Lv2'},{threshold:3000,label:'銅レート Lv1'},{threshold:4000,label:'銅レート Lv2'},{threshold:5000,label:'金レート Lv1'},{threshold:6000,label:'金レート Lv2'},{threshold:7000,label:'金レート Lv3'},{threshold:8000,label:'虹レート Lv1'},{threshold:8500,label:'虹レート Lv2'},{threshold:9000,label:'虹レート Lv3'},{threshold:9500,label:'極虹レート'},{threshold:10000,label:'極虹レート（理論値）'}];
-function renderNotifications(){
+function notificationEvents(){
  const mine=posts.filter(p=>p.uid===user.uid).sort((a,b)=>dateOf(a)-dateOf(b)||a.id.localeCompare(b.id));
  let top=[],prior=0;const events=[];const monthCounts=new Map();
  for(const p of mine){
@@ -211,6 +211,10 @@ function renderNotifications(){
    prior=next;
  }
  for(const t of earnedTitles(user.uid))events.push({sort:t.time,html:`<div class="notice-title title-earned">称号獲得！</div>${titlePlate(t)}<span class="notice-time">${safe(dateStr(new Date(t.time)))}</span>`});
+ return events;
+}
+function renderNotifications(){
+ const events=notificationEvents();
  $('notificationsList').innerHTML=events.length?events.sort((a,b)=>b.sort-a.sort).map(e=>`<div class="notice-entry">${e.html}</div>`).join(''):'まだお知らせはありません。投稿によってレートが上がると表示されます。';
 }
 function monthlyPoints(p){return Math.round(((p.category==='その他'?84:80)+0.4*Math.max(0,Number(p.moves)||0))*20)/10;}
@@ -438,7 +442,24 @@ async function verifyDeletionCard(){
 }
 async function deletePost(id){if(!user)return;const p=posts.find(x=>x.id===id);if(!p||(!(isAdmin&&adminMode)&&p.uid!==user.uid))return;if(!confirm(`この投稿を削除しますか？\n${profiles[p.uid]?.name||'ユーザー'} / ${categoryLabel(p.category)} / 残り${p.moves}手\n削除すると元に戻せません。`))return;try{await verifyDeletionCard();await deleteDoc(doc(db,'posts',id));/* Cloudinary上の画像削除にはサーバー側の認証処理が必要です。Firestoreの投稿のみ削除します。 */await load();notify('投稿を削除しました')}catch(err){notify('削除に失敗：'+errorText(err))}}
 function renderRewards(){const n=posts.filter(p=>p.uid===user.uid).length;for(const [id,m] of [['rewardS',6],['rewardM',8],['rewardL',2]])$(id).textContent='×'+(n*m).toLocaleString('ja-JP');$('rewardExp').textContent=(n*3900).toLocaleString('ja-JP');}
-function render(){if(!user)return;renderRewards();if(page==='ranking')renderRanking();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
+let unreadLoaded=false;
+function updateUnread(){
+ if(!user||!unreadLoaded)return;
+ const feed=roadHistoricalFeed().feed.map(e=>JSON.stringify([e.type,e.post.id,e.tier?.threshold||e.count||0]));
+ const notices=notificationEvents().map(e=>JSON.stringify([e.id||'',e.sort,e.html.includes('RATING UP!')?'tier:'+ (e.html.match(/notice-tier[^>]*>([^<]+)/)?.[1]||''):e.html.includes('MONTHLY COMPLETE!')?'monthly':e.id?'gain':e.html]));
+ for(const [kind,ids] of [['feed',feed],['notifications',notices]]){
+  const key='pokeroad-read-v1:'+user.uid+':'+kind;
+  let prior;try{prior=JSON.parse(localStorage.getItem(key)||'null')}catch{}
+  if(!Array.isArray(prior))prior=ids;
+  const reading=!uxMode&&page===kind;
+  const seen=new Set(prior);const count=reading?0:ids.filter(id=>!seen.has(id)).length;
+  try{localStorage.setItem(key,JSON.stringify(reading?ids:prior.filter(id=>ids.includes(id))))}catch{}
+  const button=document.querySelector('#nav [data-page="'+kind+'"]');if(!button)continue;
+  let badge=button.querySelector('.unread-count');if(!badge){badge=document.createElement('span');badge.className='unread-count';button.append(badge)}
+  badge.hidden=!count;badge.textContent=String(count);badge.setAttribute('aria-label','未読'+count+'件');
+ }
+}
+function render(){if(!user)return;updateUnread();renderRewards();if(page==='ranking')renderRanking();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
 function go(next){if(uxMode){uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('nav');} if(next==='admin'&&!(isAdmin&&adminMode)){notify('運営管理を開くには運営モードに切り替えてください');return}page=next;show('roadPostFab',next==='home');show('siteHeader',next==='home');if(next==='profile'){const mine=(profileUid||user.uid)===user.uid;show('profileSettingsBtn',mine);show('showLoginCardBtn',mine);show('logout',mine);show('adminModeBtn',mine&&isAdmin);}for(const n of ['home','ranking','feed','profile','notifications','settings','admin'])show(n+'Page',n===next);show('roadComposerPage',next==='composer');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===next));render();scrollTo(0,0)}
 function previousMonth(){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return monthKey(d)}
 async function buildLastMonthImage(last,results){
