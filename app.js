@@ -211,6 +211,10 @@ function notificationEvents(){
    prior=next;
  }
  for(const t of earnedTitles(user.uid))events.push({sort:t.time,html:`<div class="notice-title title-earned">称号獲得！</div>${titlePlate(t)}<span class="notice-time">${safe(dateStr(new Date(t.time)))}</span>`});
+ for(const month of [...new Set([previousMonth(),...mine.map(p=>monthKey(dateOf(p)))])].filter(m=>m>='2026-11'&&m<currentSeasonMonth())){
+ const [y,m]=month.split('-').map(Number),sort=new Date(y,m,1).getTime();
+ events.push({sort,html:`<div class="notice-title">SEASON RESULT!</div><div>${safe(seasonForMonth(month))}が終了しました！</div><button class="secondary" data-season-result="${month}">最終結果を見る</button><span class="notice-time">${safe(dateStr(new Date(sort)))}</span>`});
+ }
  return events;
 }
 function renderNotifications(){
@@ -317,7 +321,7 @@ function earnedTitles(uid){
    result.push({month,time,level:4-rank,label:season+' '+categoryLabel(cat).replace(/編成$/,'')+rank+'位',emoji:['🥇','🥈','🥉'][rank-1]});
   }
   const count=mine.filter(p=>monthKey(dateOf(p))===month).length;
-  for(const n of [10,20,30])if(count>=n)result.push({month,time,level:n/10,label:season+' 完走'+n+'回達成',emoji:['🎖️','🏆','👑'][n/10-1]});
+  for(const n of [Math.min(30,Math.floor(count/10)*10)])if(n>=10)result.push({month,time,level:n/10,label:season+' 完走'+n+'回達成',emoji:['🎖️','🏆','👑'][n/10-1]});
  }
  return result;
 }
@@ -463,12 +467,12 @@ function render(){if(!user)return;updateUnread();renderRewards();if(page==='rank
 function go(next){if(uxMode){uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('nav');} if(next==='admin'&&!(isAdmin&&adminMode)){notify('運営管理を開くには運営モードに切り替えてください');return}page=next;show('roadPostFab',next==='home');show('siteHeader',next==='home');if(next==='profile'){const mine=(profileUid||user.uid)===user.uid;show('profileSettingsBtn',mine);show('showLoginCardBtn',mine);show('logout',mine);show('adminModeBtn',mine&&isAdmin);}for(const n of ['home','ranking','feed','profile','notifications','settings','admin'])show(n+'Page',n===next);show('roadComposerPage',next==='composer');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===next));render();scrollTo(0,0)}
 function previousMonth(){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return monthKey(d)}
 async function buildLastMonthImage(last,results){
- const c=document.createElement('canvas');c.width=900;c.height=1050;
+ const c=document.createElement('canvas');c.width=900;c.height=1190;
  const ctx=c.getContext('2d');ctx.fillStyle='#101827';ctx.fillRect(0,0,900,1050);
- ctx.fillStyle='#1b2941';ctx.beginPath();ctx.roundRect(45,45,810,960,28);ctx.fill();
+ ctx.fillStyle='#1b2941';ctx.beginPath();ctx.roundRect(45,45,810,1100,28);ctx.fill();
  ctx.textAlign='center';ctx.fillStyle='#eaf1ff';ctx.font='bold 46px system-ui,sans-serif';ctx.fillText('🏆 ポケロードランキング',450,145);
- ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(`${last.replace('-','年')}月の最終順位`,450,235);
- ctx.fillStyle='#acbad1';ctx.font='26px system-ui,sans-serif';ctx.fillText('先月の各編成の最高順位',450,292);
+ ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(`${seasonForMonth(last)||last} 最終結果`,450,235);
+ ctx.fillStyle='#acbad1';ctx.font='26px system-ui,sans-serif';ctx.fillText(`${last.replace('-','年')}月の各編成の最高順位`,450,292);
  ctx.fillStyle='#fff';ctx.font='bold 32px system-ui,sans-serif';
  const name=profiles[user.uid]?.name||'ユーザー';
  const shortName=[...name].slice(0,18).join('');ctx.fillText(shortName,450,375);
@@ -478,24 +482,29 @@ async function buildLastMonthImage(last,results){
    ctx.textAlign='left';ctx.fillStyle='#eaf1ff';ctx.font='bold 31px system-ui,sans-serif';ctx.fillText(categoryLabel(r.cat),100,y);
    ctx.textAlign='right';ctx.fillStyle=r.rank===null?'#acbad1':'#ffd970';ctx.font='bold 37px system-ui,sans-serif';ctx.fillText(r.rank===null?'ランク外':`${r.rank}位`,790,y);
  });
- ctx.textAlign='center';ctx.fillStyle='#acbad1';ctx.font='24px system-ui,sans-serif';ctx.fillText('ポケロードランキング',450,945);
+ ctx.textAlign='center';ctx.fillStyle='#acbad1';ctx.font='24px system-ui,sans-serif';ctx.fillText('月間レート',450,970);ctx.fillStyle='#8cdbff';ctx.font='bold 48px system-ui,sans-serif';ctx.fillText(`${formatRate(monthlyRate(user.uid,last))} pt`,450,1040);
  return c.toDataURL('image/png');
 }
 async function showLastMonthOnce(){
  const current=monthKey(new Date()),key=`finish-ranking-last-month-${user.uid}`;
  if(localStorage.getItem(key)===current)return;
  const last=previousMonth();
+ if(last<'2026-11')return;
+ await showSeasonResult(last);
+ localStorage.setItem(key,current);
+}
+async function showSeasonResult(last){
+ if(!user||!/^\d{4}-\d{2}$/.test(last)||last<'2026-11'||last>=currentSeasonMonth())return;
  const results=categories.map(cat=>{
    const arr=ranking(cat,last),index=arr.findIndex(p=>p.uid===user.uid);
    return {cat,rank:index<0?null:competitionRank(arr,index,r=>r.moves)};
  });
- $('lastMonthTitle').textContent=`${last.replace('-','年')}月の順位`;
- $('lastMonthContent').innerHTML=results.map(r=>`<div class="item"><div class="grow"><b>${safe(categoryLabel(r.cat))}</b></div><b>${r.rank===null?'ランク外':`${r.rank}位`}</b></div>`).join('');
+ $('lastMonthTitle').textContent=`${seasonForMonth(last)} 最終結果（${last.replace('-','年')}月）`;
+ $('lastMonthContent').innerHTML=results.map(r=>`<div class="item"><div class="grow"><b>${safe(categoryLabel(r.cat))}</b></div><b>${r.rank===null?'ランク外':`${r.rank}位`}</b></div>`).join('')+`<div class="item"><div class="grow"><b>月間レート</b></div>${monthlyDisplay(monthlyRate(user.uid,last))}</div>`;
  try{
    $('lastMonthImage').src=await buildLastMonthImage(last,results);
-   $('lastMonthDialog').showModal();
-   localStorage.setItem(key,current);
- }catch(e){console.warn('順位画像生成に失敗',e);notify('先月の順位画像を作成できませんでした');}
+   if(!$('lastMonthDialog').open)$('lastMonthDialog').showModal();
+ }catch(e){console.warn('順位画像生成に失敗',e);$('lastMonthImage').removeAttribute('src');if(!$('lastMonthDialog').open)$('lastMonthDialog').showModal();}
 }
 
 // Detect dark status/navigation bars only at the outer edges; keep the upload unchanged.
@@ -787,3 +796,5 @@ async function refreshRoadFeed(){
  finally{btn.disabled=false;btn.textContent='🔄 更新'}
 }
 document.getElementById('refreshRoadFeedBtn')?.addEventListener('click',refreshRoadFeed);
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-season-result]');if(b)showSeasonResult(b.dataset.seasonResult);});
