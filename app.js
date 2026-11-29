@@ -23,7 +23,21 @@ const avatar=(p,uid,big=false)=>{
  return `<span class="avatar-frame ${big?'big':''} ${tier}"><img class="avatar ${big?'big':''}" src="${src}" alt="アイコン"></span>`;
 };
 function busy(btn,yes){btn.disabled=yes;}
-async function compress(file,max=1400){const img=await createImageBitmap(file);const scale=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close();return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('画像変換に失敗')),'image/jpeg',.82));}
+// Decode with a browser-compatible fallback when bitmap decoding fails.
+async function decodeImage(file){
+  if(typeof createImageBitmap==='function'){
+    try{return await createImageBitmap(file)}catch(e){console.warn('Bitmap decode failed; trying HTML image',e)}
+  }
+  const load=src=>new Promise((resolve,reject)=>{
+    const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('画像を読み込めませんでした'));img.src=src;
+  });
+  const url=URL.createObjectURL(file);
+  try{try{return await load(url)}catch(e){
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file)});
+    return await load(data);
+  }}finally{URL.revokeObjectURL(url)}
+}
+async function compress(file,max=1400){const img=await decodeImage(file);const scale=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close?.();return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('画像変換に失敗')),'image/jpeg',.82));}
 async function uploadImage(file,path){
   if(!file || !file.type.startsWith('image/'))throw Error('画像ファイルを選択してください');
   const {cloudName,uploadPreset}=cloudinaryConfig;
@@ -90,7 +104,7 @@ async function login(id,pass){
   go('home');
  }catch(e){notify('ログインできません：'+errorText(e))}
 }
-async function loginFromImage(file){try{if(typeof jsQR!=='function')throw Error('QRコード読み取り機能を読み込めませんでした。再読み込みしてください');const bitmap=await createImageBitmap(file),c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;c.getContext('2d').drawImage(bitmap,0,0);bitmap.close();const data=c.getContext('2d').getImageData(0,0,c.width,c.height),code=jsQR(data.data,c.width,c.height);if(!code)throw Error('QRコードが見つかりません。画像全体が写っているか確認してください');const obj=JSON.parse(code.data);if(obj.type!=='finish-ranking-login'||!obj.id||!obj.pass)throw Error('このサイトのログインカードではありません');await login(obj.id,obj.pass)}catch(e){notify('画像ログインに失敗：'+errorText(e))}}
+async function loginFromImage(file){try{if(typeof jsQR!=='function')throw Error('QRコード読み取り機能を読み込めませんでした。再読み込みしてください');const bitmap=await decodeImage(file),c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;c.getContext('2d').drawImage(bitmap,0,0);bitmap.close?.();const data=c.getContext('2d').getImageData(0,0,c.width,c.height),code=jsQR(data.data,c.width,c.height);if(!code)throw Error('QRコードが見つかりません。画像全体が写っているか確認してください');const obj=JSON.parse(code.data);if(obj.type!=='finish-ranking-login'||!obj.id||!obj.pass)throw Error('このサイトのログインカードではありません');await login(obj.id,obj.pass)}catch(e){notify('画像ログインに失敗：'+errorText(e))}}
 async function saveCard(){
   try{
     if(!cardInfo)throw Error('ログインカードの情報がありません');
@@ -410,8 +424,8 @@ async function verifyDeletionCard(){
   $('confirmDeleteCard').addEventListener('click',confirm);$('cancelDeleteCard').addEventListener('click',cancel);dialog.addEventListener('cancel',onCancel);
  });
  if(typeof jsQR!=='function')throw Error('QRコード読み取り機能を読み込めませんでした');
- const bitmap=await createImageBitmap(file);let code;
- try{const c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;const ctx=c.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,c.width,c.height);code=jsQR(d.data,c.width,c.height)}finally{bitmap.close()}
+ const bitmap=await decodeImage(file);let code;
+ try{const c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;const ctx=c.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,c.width,c.height);code=jsQR(d.data,c.width,c.height)}finally{bitmap.close?.()}
  if(!code)throw Error('ログインカードのQRコードを読み取れませんでした');
  let info;try{info=JSON.parse(code.data)}catch{throw Error('正しいログインカードではありません')}
  if(info.type!=='finish-ranking-login'||!info.id||!info.pass)throw Error('正しいログインカードではありません');
@@ -514,7 +528,7 @@ async function verifyFinishImage(file){
     return false;
   }
 
-  const bitmap=await createImageBitmap(file);
+  const bitmap=await decodeImage(file);
   try{
     const w=bitmap.width,h=bitmap.height;
     if(w<250||h<400)throw Error('画像の解像度が低すぎます');
@@ -522,6 +536,8 @@ async function verifyFinishImage(file){
     const regions=[
       // English stage label at the upper-left of the supplied screenshot.
       {x:0,y:.035,w:.30,h:.065,lang:'eng',type:'pr'},
+      {x:0,y:.055,w:.30,h:.065,lang:'eng',type:'pr'},
+      {x:.60,y:.42,w:.40,h:.065,lang:'jpn',type:'mega'},
       {x:0,y:.045,w:.31,h:.13,lang:'eng',type:'pr'},
       // English boss name in the middle-right label.
       {x:.64,y:.332,w:.34,h:.058,lang:'eng',type:'mega-eng'},
@@ -531,6 +547,7 @@ async function verifyFinishImage(file){
       {x:.54,y:.30,w:.46,h:.20,lang:'eng',type:'mega-eng'},
       {x:.30,y:.10,w:.70,h:.68,lang:'jpn',type:'mega'}
     ];
+    let successfulOCR=0,lastOCRError;
     for(const r of regions){
       const x=Math.round(w*r.x),y=Math.round(h*r.y);
       const rw=Math.min(w-x,Math.round(w*r.w)),rh=Math.min(h-y,Math.round(h*r.h));
@@ -559,12 +576,18 @@ async function verifyFinishImage(file){
           }
           ctx.putImageData(new ImageData(pixels,canvas.width,canvas.height),0,0);
         }
-        const result=await Tesseract.recognize(canvas,r.lang,{logger:()=>{}});
-        if(recognized(result.data?.text,r.type))return true;
+        try{
+          // A PNG blob avoids passing a live canvas across worker boundaries.
+          const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('OCR画像変換に失敗')),'image/png'));
+          const result=await Tesseract.recognize(blob,r.lang,{logger:()=>{}});
+          successfulOCR++;
+          if(recognized(result.data?.text,r.type))return true;
+        }catch(e){lastOCRError=e;console.warn('OCR attempt failed',e)}
       }
     }
+    if(!successfulOCR&&lastOCRError)throw Error('文字認識処理に失敗しました：'+(lastOCRError.message||lastOCRError));
     throw Error('「PR60」「SM60」「メガレックウザ」「Mega Rayquaza」を確認できませんでした。ステージ名かボス名がはっきり写った完走画像を選択してください');
-  }finally{bitmap.close()}
+  }finally{bitmap.close?.()}
 }
 
 async function submitPost(){const b=$('submitPost'),file=$('postImage').files[0],num=Number($('moves').value),cat=$('category').value;if(!file)return notify('完走した瞬間の画像を選んでください');if($('moves').value.trim()===''||!Number.isInteger(num)||num<0||num>9999)return notify('残り手数を0〜9999の整数で入力してください');if(!categories.includes(cat))return;busy(b,true);notify('投稿画像の文字を確認しています…');try{await verifyFinishImage(file);const image=await uploadImage(file,`posts/${user.uid}/${crypto.randomUUID()}.jpg`);await addDoc(collection(db,'posts'),{uid:user.uid,image,moves:num,category:cat,createdAt:serverTimestamp()});$('postImage').value='';$('moves').value='';show('postPreview',false);await load();notify('投稿しました！');go('ranking')}catch(e){notify('投稿に失敗：'+errorText(e))}finally{busy(b,false)}}
