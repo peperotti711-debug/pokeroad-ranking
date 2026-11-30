@@ -60,17 +60,17 @@ async function compress(file,max=1400){
     const checked=await decodeImage(blob);checked.close?.();return blob;
   }finally{img.close?.()}
 }
-async function uploadImage(file,path){
+async function uploadImage(file,path,{original=false}={}){
   if(!file || !file.type.startsWith('image/'))throw Error('画像ファイルを選択してください');
   const {cloudName,uploadPreset}=cloudinaryConfig;
   if(!cloudName||!uploadPreset)throw Error('Cloudinaryの設定がありません');
-  let blob;
-  try{blob=await compress(file)}catch(e){
+  let blob=file;
+  if(!original)try{blob=await compress(file)}catch(e){
     if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw e;
     const original=await decodeImage(file);original.close?.();blob=file;
   }
   const data=new FormData();
-  data.append('file',blob,blob.type==='image/png'?'image.png':blob.type==='image/webp'?'image.webp':'image.jpg');
+  data.append('file',blob,original?file.name:(blob.type==='image/png'?'image.png':blob.type==='image/webp'?'image.webp':'image.jpg'));
   data.append('upload_preset',uploadPreset);
   const response=await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,{method:'POST',body:data});
   const result=await response.json().catch(()=>({}));
@@ -668,7 +668,7 @@ async function verifyFinishImage(file){
   }finally{bitmap.close?.()}
 }
 
-async function submitPost(){const b=$('submitPost'),file=$('postImage').files[0],num=Number($('moves').value),cat=$('category').value;if(!file)return notify('完走した瞬間の画像を選んでください');if($('moves').value.trim()===''||!Number.isInteger(num)||num<0||num>9999)return notify('残り手数を0〜9999の整数で入力してください');if(!categories.includes(cat))return;busy(b,true);notify('投稿画像の文字を確認しています…');try{await verifyFinishImage(file);const image=await uploadImage(file,`posts/${user.uid}/${crypto.randomUUID()}.jpg`);await addDoc(collection(db,'posts'),{uid:user.uid,image,moves:num,category:cat,createdAt:serverTimestamp()});$('postImage').value='';$('moves').value='';show('postPreview',false);await load();notify('投稿しました！');go('ranking')}catch(e){notify('投稿に失敗：'+errorText(e))}finally{busy(b,false)}}
+async function submitPost(){const b=$('submitPost'),file=$('postImage').files[0],num=Number($('moves').value),cat=$('category').value;if(!file)return notify('完走した瞬間の画像を選んでください');if($('moves').value.trim()===''||!Number.isInteger(num)||num<0||num>9999)return notify('残り手数を0〜9999の整数で入力してください');if(!categories.includes(cat))return;busy(b,true);notify('投稿画像の文字を確認しています…');try{await verifyFinishImage(file);const image=await uploadImage(file,`posts/${user.uid}/${crypto.randomUUID()}.jpg`,{original:true});await addDoc(collection(db,'posts'),{uid:user.uid,image,moves:num,category:cat,createdAt:serverTimestamp()});$('postImage').value='';$('moves').value='';show('postPreview',false);await load();notify('投稿しました！');go('ranking')}catch(e){notify('投稿に失敗：'+errorText(e))}finally{busy(b,false)}}
 async function saveProfile(){const b=$('saveProfile'),name=$('editName').value.trim(),file=$('editAvatar').files[0];if(!name)return notify('名前を入力してください');const links=[];for(let i=1;i<=3;i++){const raw=$('social'+i).value.trim();if(!raw)continue;try{const url=new URL(raw);if(url.protocol!=='https:'||!url.hostname.includes('.'))throw Error();if(raw.length>500)throw Error();links.push(url.href)}catch{return notify('SNSリンク '+i+' は https:// から始まる正しいURLを入力してください')}}busy(b,true);try{const old=profiles[user.uid]||{};let avatarUrl=old.avatar||'';if(file)avatarUrl=await uploadImage(file,`avatars/${user.uid}/${Date.now()}.jpg`);await setDoc(doc(db,'profiles',user.uid),{name,avatar:avatarUrl,snsLinks:links},{merge:true});await load();if(uxMode){uxProfileUid=user.uid;uxGo('profile')}notify('設定を保存しました')}catch(e){notify('保存に失敗：'+errorText(e))}finally{busy(b,false)}}
 
 function setupRateCalculator(){
