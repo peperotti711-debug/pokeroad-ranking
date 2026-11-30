@@ -23,28 +23,54 @@ const avatar=(p,uid,big=false)=>{
  return `<span class="avatar-frame ${big?'big':''} ${tier}"><img class="avatar ${big?'big':''}" src="${src}" alt="アイコン"></span>`;
 };
 function busy(btn,yes){btn.disabled=yes;}
-// Decode with a browser-compatible fallback when bitmap decoding fails.
+// Prefer the HTML decoder; validate actual pixels before accepting any decoder.
+function imageHasPixels(source){
+  const c=document.createElement('canvas');c.width=64;c.height=64;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(source,0,0,64,64);
+  const d=ctx.getImageData(0,0,64,64).data;
+  let visible=0,bright=0;
+  for(let i=0;i<d.length;i+=4){if(d[i+3]>16){visible++;if(Math.max(d[i],d[i+1],d[i+2])>16)bright++;}}
+  return visible>0&&bright>0;
+}
 async function decodeImage(file){
-  if(typeof createImageBitmap==='function'){
-    try{return await createImageBitmap(file)}catch(e){console.warn('Bitmap decode failed; trying HTML image',e)}
-  }
   const load=src=>new Promise((resolve,reject)=>{
     const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('画像を読み込めませんでした'));img.src=src;
   });
+  const dataURL=()=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file)});
   const url=URL.createObjectURL(file);
-  try{try{return await load(url)}catch(e){
-    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file)});
-    return await load(data);
-  }}finally{URL.revokeObjectURL(url)}
+  try{
+    for(const method of [()=>load(url),async()=>load(await dataURL()),()=>createImageBitmap(file)]){
+      let img;
+      try{img=await method();if(img.width>0&&img.height>0&&imageHasPixels(img))return img;}
+      catch(e){console.warn('Image decode attempt failed',e)}
+      img?.close?.();
+    }
+    throw Error('画像を正常に読み込めませんでした（黒画像または非対応形式）。JPEGまたはPNGで再保存してください');
+  }finally{URL.revokeObjectURL(url)}
 }
-async function compress(file,max=1400){const img=await decodeImage(file);const scale=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close?.();return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('画像変換に失敗')),'image/jpeg',.82));}
+async function compress(file,max=1400){
+  const img=await decodeImage(file);
+  try{
+    const scale=Math.min(1,max/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+    if(!imageHasPixels(c))throw Error('画像変換後に黒画像を検出しました');
+    const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('画像変換に失敗')),'image/jpeg',.82));
+    const checked=await decodeImage(blob);checked.close?.();return blob;
+  }finally{img.close?.()}
+}
 async function uploadImage(file,path){
   if(!file || !file.type.startsWith('image/'))throw Error('画像ファイルを選択してください');
   const {cloudName,uploadPreset}=cloudinaryConfig;
   if(!cloudName||!uploadPreset)throw Error('Cloudinaryの設定がありません');
-  const blob=await compress(file);
+  let blob;
+  try{blob=await compress(file)}catch(e){
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw e;
+    const original=await decodeImage(file);original.close?.();blob=file;
+  }
   const data=new FormData();
-  data.append('file',blob,'image.jpg');
+  data.append('file',blob,blob.type==='image/png'?'image.png':blob.type==='image/webp'?'image.webp':'image.jpg');
   data.append('upload_preset',uploadPreset);
   const response=await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,{method:'POST',body:data});
   const result=await response.json().catch(()=>({}));
