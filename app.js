@@ -296,7 +296,7 @@ function archiveRows(month,mode,cat){
   return ids.map(uid=>{
    const mine=monthlyBest(uid,month);
    const rate=monthlyRate(uid,month);
-   return {uid,rate,count:mine.length};
+   return {uid,rate,count:posts.filter(p=>p.uid===uid&&monthKey(dateOf(p))===month).length};
   }).sort((a,b)=>b.rate-a.rate||b.count-a.count||a.uid.localeCompare(b.uid)).slice(0,100);
  }
  if(mode==='best'){
@@ -321,8 +321,9 @@ function renderPastRankings(){
  const rows=archiveRows(archiveMonth,archiveMode,archiveMode==='rate'?null:archiveCategory);
  const entries=rows.map((r,i)=>{
   const owner=profiles[r.uid]||{};
-  const score=archiveMode==='rate'?`月間レート ${monthlyDisplay(r.rate)}`:`残り ${r.moves}手`;
-  return `<div class="past-rank-row"><span class="past-place">${competitionRank(rows,i,r=>archiveMode==='rate'?r.rate:r.moves)}位</span><span class="past-name">${safe(owner.name||'ユーザー')}</span><span class="past-score">${score}</span></div>`;
+  const rank=competitionRank(rows,i,r=>archiveMode==='rate'?r.rate:r.moves);
+  if(archiveMode!=='rate')return postHtml(r,rank);
+  return `<div class="item"><div class="rank ${rankClass(rank)}">${rank}位</div><button class="secondary mini person" data-uid="${safe(r.uid)}" aria-label="プロフィールを見る">${avatar(owner,r.uid)}</button><div class="grow"><b>${safe(owner.name||'ユーザー')}</b><div class="muted">${r.count} 投稿</div></div><div class="rate-score">月間レート ${monthlyDisplay(r.rate)}</div></div>`;
  }).join('');
  content.innerHTML=`<label for="pastSeasonSelect">シーズンを選択</label><select id="pastSeasonSelect">${choices}</select><div class="past-mode-tabs">${tabs}</div>${archiveMode==='rate'?'':`<label for="pastCategorySelect">編成カテゴリー</label><select id="pastCategorySelect">${categories.map(c=>`<option value="${safe(c)}" ${c===archiveCategory?'selected':''}>${safe(categoryLabel(c))}</option>`).join('')}</select>`}<div>${entries||'<p class="past-empty">このシーズンの投稿はありません</p>'}</div>`;
 }
@@ -335,14 +336,14 @@ function socialLinks(owner){const links=Array.isArray(owner.snsLinks)?owner.snsL
   
 function profileIdentity(uid,owner,subtitle){return `<div class="shared-profile-identity">${avatar(owner,uxMode?null:uid,true)}<div class="shared-profile-person"><h2>${safe(owner.name||'ユーザー')}</h2><div class="muted">${safe(subtitle)}</div></div></div>`;}
 function populateSettings(){const profile=profiles[user.uid]||{};$('editName').value=profile.name||'';for(let i=0;i<3;i++)$('social'+(i+1)).value=(profile.snsLinks||[])[i]||''}
-// Titles are derived from completed seasons, using the same personal-best ranking as profile history.
+// Titles are derived from completed seasons, using record-based ranking.
 function earnedTitles(uid){
  const now=currentSeasonMonth(), mine=posts.filter(p=>p.uid===uid), months=[...new Set(mine.map(p=>monthKey(dateOf(p))))].filter(m=>m>= '2026-11'&&m<now).sort().reverse();
  const result=[];
  for(const month of months){
   const season=seasonForMonth(month);const [y,m]=month.split('-').map(Number);const time=new Date(y,m,1).getTime();
   for(const cat of categories){
-   const rows=ranking(cat,month,true),i=rows.findIndex(p=>p.uid===uid);if(i<0)continue;
+   const rows=ranking(cat,month),i=rows.findIndex(p=>p.uid===uid);if(i<0)continue;
    const rank=competitionRank(rows,i,p=>p.moves);if(rank>3)continue;
    result.push({month,time,level:4-rank,label:season+' '+categoryLabel(cat).replace(/編成$/,'')+rank+'位',emoji:['🥇','🥈','🥉'][rank-1]});
   }
@@ -357,15 +358,16 @@ function renderProfile(){
  const uid=profileUid||user.uid,owner=profiles[uid]||{},mine=posts.filter(p=>p.uid===uid),best=sorted(mine)[0];
  const currentMonth=monthKey(new Date());
  const thisMonthPosts=mine.filter(p=>monthKey(dateOf(p))===currentMonth).length;
- const months=[...new Set(posts.map(p=>monthKey(dateOf(p))))].filter(m=>m<currentMonth).sort().reverse();
+ const months=[...new Set(posts.map(p=>monthKey(dateOf(p))))].filter(m=>m>='2026-11'&&m<currentMonth).sort().reverse();
+ const rateGains=postRateGains(uid);
  const history=months.map(month=>{
   const rows=categories.map(cat=>{
-   const pos=ranking(cat,month,true).findIndex(p=>p.uid===uid);
-   return `<div class="monthly-row"><span>${safe(categoryLabel(cat))}</span><b>${pos<0?'／':`${competitionRank(ranking(cat,month,true),pos,r=>r.moves)}位`}</b></div>`;
+   const arr=ranking(cat,month),pos=arr.findIndex(p=>p.uid===uid),rank=pos<0?null:competitionRank(arr,pos,r=>r.moves);
+   const record=pos<0?null:arr[pos];
+   return `<div class="monthly-row"><span>${safe(categoryLabel(cat))}</span><b class="${rankClass(rank)}">${rank===null?'／':rank+'位'}</b></div>${record?postHtml(record,null,rateGains.get(record.id)??0):''}`;
   }).join('');
   const mr=monthlyRate(uid,month);return `<div class="monthly-group"><b>${safe(seasonForMonth(month)||month)}（${safe(month)}）</b>${rows}<div class="monthly-row"><span>月間レート</span>${monthlyDisplay(mr)}</div><div class="rate-number ${rateColorClass(mr*10)}">${safe(monthlyTier(mr))}</div><details><summary>ベスト枠</summary>${monthlySlots(uid,month)}</details></div>`;
  });
- const rateGains=postRateGains(uid);
  const opened=new Set([...$('profileContent').querySelectorAll('details[open]')].map(x=>x.id));
  const historyPosts=(profileSort==='points'?[...mine].sort((a,b)=>pointsForPost(b)-pointsForPost(a)||dateOf(b)-dateOf(a)):profileSort==='new'?[...mine].sort((a,b)=>dateOf(b)-dateOf(a)):sorted(mine)).map(p=>postHtml(p,null,rateGains.get(p.id)??0)).join('')||'<p class="muted">まだ投稿がありません</p>';
  $('profileContent').innerHTML=`${profileIdentity(uid,owner,uid===user.uid?'自分のプロフィール':'ユーザープロフィール')}<div class="profile-rating shared-profile-rating">レート <strong class="rate-number ${rateColorClass(ratingFor(uid))}">${formatRate(ratingFor(uid))}</strong>pt</div><div class="profile-rating shared-profile-rating">月間レート ${monthlyDisplay(monthlyRate(uid))}</div>${socialLinks(owner)?`<div class="social-links">${socialLinks(owner)}</div>`:''}<hr><div>投稿数（完走回数）</div><div class="stat">${mine.length} 回</div><div style="margin-top:12px">今月の投稿数</div><div class="stat">${thisMonthPosts} 回</div><h3>自己ベスト（最高残り手数）</h3>${best?postHtml(best):'<p class="muted">まだ記録がありません</p>'}<details id="roadMonthlyBest" ${opened.has('roadMonthlyBest')?'open':''}><summary>今月のベスト枠</summary>${monthlySlots(uid)}</details><details id="roadMonthlyDetails" ${opened.has('roadMonthlyDetails')?'open':''}><summary>月毎の記録</summary>${history.join('')||'<p class="muted">ランキング履歴がありません</p>'}</details><details id="roadTitleDetails" ${opened.has('roadTitleDetails')?'open':''}><summary>称号一覧</summary>${earnedTitles(uid).map(titlePlate).join('')||'<p class="muted">まだ称号がありません</p>'}</details><details id="roadHistoryDetails" ${opened.has('roadHistoryDetails')?'open':''}><summary>投稿履歴</summary><label for="profileSort">並び順</label><select id="profileSort" class="profile-sort"><option value="new" ${profileSort==='new'?'selected':''}>新しい順</option><option value="moves" ${profileSort==='moves'?'selected':''}>残り手数の多い順</option><option value="points" ${profileSort==='points'?'selected':''}>獲得ポイント順</option></select><div id="profilePosts">${historyPosts}</div></details>`;
@@ -494,7 +496,7 @@ function go(next){if(uxMode){uxMode=false;document.body.classList.remove('ux-act
 function previousMonth(){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return monthKey(d)}
 async function buildLastMonthImage(last,results){
  const c=document.createElement('canvas');c.width=900;c.height=1190;
- const ctx=c.getContext('2d');ctx.fillStyle='#101827';ctx.fillRect(0,0,900,1050);
+ const ctx=c.getContext('2d');ctx.fillStyle='#101827';ctx.fillRect(0,0,900,1190);
  ctx.fillStyle='#1b2941';ctx.beginPath();ctx.roundRect(45,45,810,1100,28);ctx.fill();
  ctx.textAlign='center';ctx.fillStyle='#eaf1ff';ctx.font='bold 46px system-ui,sans-serif';ctx.fillText('🏆 ポケロードランキング',450,145);
  ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(`${seasonForMonth(last)||last} 最終結果`,450,235);
@@ -506,9 +508,12 @@ async function buildLastMonthImage(last,results){
    const y=485+i*145;
    ctx.fillStyle='#30425e';ctx.fillRect(90,y+45,720,2);
    ctx.textAlign='left';ctx.fillStyle='#eaf1ff';ctx.font='bold 31px system-ui,sans-serif';ctx.fillText(categoryLabel(r.cat),100,y);
-   ctx.textAlign='right';ctx.fillStyle=r.rank===null?'#acbad1':'#ffd970';ctx.font='bold 37px system-ui,sans-serif';ctx.fillText(r.rank===null?'ランク外':`${r.rank}位`,790,y);
+   ctx.textAlign='right';ctx.fillStyle=r.rank===1?'#ffd700':r.rank===2?'#c0c0c0':r.rank===3?'#cd7f32':'#eaf1ff';ctx.font='bold 37px system-ui,sans-serif';ctx.fillText(r.rank===null?'ランク外':`${r.rank}位`,790,y);
  });
- ctx.textAlign='center';ctx.fillStyle='#acbad1';ctx.font='24px system-ui,sans-serif';ctx.fillText('月間レート',450,970);ctx.fillStyle='#8cdbff';ctx.font='bold 48px system-ui,sans-serif';ctx.fillText(`${formatRate(monthlyRate(user.uid,last))} pt`,450,1040);
+ ctx.textAlign='center';ctx.fillStyle='#acbad1';ctx.font='24px system-ui,sans-serif';ctx.fillText('月間レート',450,970);ctx.font='bold 48px system-ui,sans-serif';
+ const rate=monthlyRate(user.uid,last),value=`${formatRate(rate)} pt`,width=ctx.measureText(value).width;
+ const colors={'rate-blue-1':['#8df4ff','#1875ee'],'rate-blue-2':['#9af4ff','#6853df'],'rate-bronze-1':['#ffac50','#884521'],'rate-bronze-2':['#e8b88c','#99402d'],'rate-gold-1':['#fff47b','#ff9429'],'rate-gold-2':['#fff97e','#ff8916'],'rate-gold-3':['#ffffa4','#ff7800'],'rate-rainbow-1':['#2779ff','#ff8acb'],'rate-rainbow-2':['#176dff','#ff65c3'],'rate-rainbow-3':['#075bff','#ff42b1'],'rate-ultra':['#ff5c91','#ffe45f','#6bf5b0','#65d6ff','#a47bff','#ff6acb']};colors['rate-ultra-max']=colors['rate-ultra'];
+ const stops=colors[rateColorClass(rate)];ctx.fillStyle='#fff';if(stops){const g=ctx.createLinearGradient(450-width/2,0,450+width/2,0);stops.forEach((color,i)=>g.addColorStop(i/(stops.length-1),color));ctx.fillStyle=g;}ctx.fillText(value,450,1040);
  return c.toDataURL('image/png');
 }
 async function showLastMonthOnce(){
@@ -526,7 +531,7 @@ async function showSeasonResult(last){
    return {cat,rank:index<0?null:competitionRank(arr,index,r=>r.moves)};
  });
  $('lastMonthTitle').textContent=`${seasonForMonth(last)} 最終結果（${last.replace('-','年')}月）`;
- $('lastMonthContent').innerHTML=results.map(r=>`<div class="item"><div class="grow"><b>${safe(categoryLabel(r.cat))}</b></div><b>${r.rank===null?'ランク外':`${r.rank}位`}</b></div>`).join('')+`<div class="item"><div class="grow"><b>月間レート</b></div>${monthlyDisplay(monthlyRate(user.uid,last))}</div>`;
+ $('lastMonthContent').innerHTML=results.map(r=>`<div class="item"><div class="grow"><b>${safe(categoryLabel(r.cat))}</b></div><b class="${rankClass(r.rank)}">${r.rank===null?'ランク外':`${r.rank}位`}</b></div>`).join('')+`<div class="item"><div class="grow"><b>月間レート</b></div>${monthlyDisplay(monthlyRate(user.uid,last))}</div>`;
  try{
    $('lastMonthImage').src=await buildLastMonthImage(last,results);
    if(!$('lastMonthDialog').open)$('lastMonthDialog').showModal();
@@ -788,7 +793,7 @@ function wire(){
  pastOverlay.addEventListener('change',e=>{if(e.target.id==='pastSeasonSelect')archiveMonth=e.target.value;if(e.target.id==='pastCategorySelect')archiveCategory=e.target.value;renderPastRankings()});
  pastOverlay.addEventListener('click',e=>{const b=e.target.closest('[data-archive-mode]');if(b){archiveMode=b.dataset.archiveMode;renderPastRankings()}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pastOverlay.classList.contains('hidden'))closePast()});
- const helpOverlay=$('rankingHelpOverlay');const closeHelp=()=>{helpOverlay.classList.add('hidden');document.body.style.overflow='';$('openRankingHelp').focus()};$('openRankingHelp').onclick=()=>{helpOverlay.classList.remove('hidden');document.body.style.overflow='hidden';$('rankingHelpDialog').scrollTop=0;$('closeRankingHelp').focus()};$('closeRankingHelp').onclick=closeHelp;helpOverlay.addEventListener('click',e=>{if(e.target===helpOverlay)closeHelp()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpOverlay.classList.contains('hidden'))closeHelp()}); $('toCreate').onclick=()=>{show('createView');show('loginView',false);$('toCreate').classList.add('active');$('toLogin').classList.remove('active')};$('toLogin').onclick=()=>{show('createView',false);show('loginView');$('toLogin').classList.add('active');$('toCreate').classList.remove('active')};$('createBtn').onclick=createAccount;$('loginBtn').onclick=()=>login('', $('loginPassword').value);$('loginImage').onchange=e=>{if(e.target.files[0])loginFromImage(e.target.files[0])};$('finishCard').onclick=async()=>{cardInfo=null;creatingAccount=false;$('cardPassword').textContent='';show('cardSection',false);show('app');show('nav');try{await load();profileUid=user.uid;go('home')}catch(e){notify('プロフィール読み込みに失敗：'+errorText(e))}};$('logout').onclick=()=>signOut(auth);$('showLoginCardBtn').onclick=()=>{$('cardVerifyPassword').value='';$('loginCardPreview').removeAttribute('src');show('loginCardPreview',false);show('loginCardHelp',false);$('loginCardDialog').showModal()};$('generateLoginCard').onclick=displayLoginCard;$('closeLoginCard').onclick=()=>$('loginCardDialog').close();$('profileSettingsBtn').onclick=()=>go('settings');$('adminModeBtn').onclick=()=>{if(!isAdmin||!user)return;adminMode=!adminMode;$('adminModeBtn').textContent=adminMode?'運営モード':'通常モード';$('adminModeBtn').classList.toggle('mode-on',adminMode);$('adminModeBtn').setAttribute('aria-pressed',String(adminMode));show('adminTab',adminMode);show('adminBadge',adminMode);if(!adminMode&&page==='admin'){profileUid=user.uid;go('profile')}else render();notify(adminMode?'運営モードに切り替えました':'通常モードに切り替えました')};$('roadPostFab').onclick=()=>go('composer');$('roadComposerBack').onclick=()=>go('home');$('submitPost').onclick=submitPost;$('saveProfile').onclick=saveProfile;$('postImage').onchange=e=>{const f=e.target.files[0];if(!f){show('postPreview',false);return} $('postPreview').src=URL.createObjectURL(f);show('postPreview')};$('rankCategory').onchange=renderRanking;document.body.addEventListener('change',e=>{if(e.target.id==='profileSort'){profileSort=e.target.value;renderProfile()}});document.querySelectorAll('[data-rank-scope]').forEach(b=>b.onclick=()=>{period=b.dataset.rankScope;renderRanking()});document.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(x=>x.classList.toggle('active',x===b));renderRanking()});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='profile'){profileUid=user.uid;roadProfileView='road';document.querySelectorAll('#roadProfileToggle button').forEach(x=>x.classList.toggle('active',x.dataset.profileView==='road'))}go(b.dataset.page)});document.body.addEventListener('click',e=>{const person=e.target.closest('.person');if(person){profileUid=person.dataset.uid;go('profile')}const del=e.target.closest('.deletepost');if(del)deletePost(del.dataset.id);const photo=e.target.closest('.viewphoto');if(photo){$('largePhoto').src=photo.dataset.url;$('photoDialog').showModal()}});$('closePhoto').onclick=()=>$('photoDialog').close();$('closeLastMonth').onclick=()=>$('lastMonthDialog').close()}
+ const helpOverlay=$('rankingHelpOverlay');const closeHelp=()=>{helpOverlay.classList.add('hidden');document.body.style.overflow='';$('openRankingHelp').focus()};$('openRankingHelp').onclick=()=>{helpOverlay.classList.remove('hidden');document.body.style.overflow='hidden';$('rankingHelpDialog').scrollTop=0;$('closeRankingHelp').focus()};$('closeRankingHelp').onclick=closeHelp;helpOverlay.addEventListener('click',e=>{if(e.target===helpOverlay)closeHelp()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpOverlay.classList.contains('hidden'))closeHelp()}); $('toCreate').onclick=()=>{show('createView');show('loginView',false);$('toCreate').classList.add('active');$('toLogin').classList.remove('active')};$('toLogin').onclick=()=>{show('createView',false);show('loginView');$('toLogin').classList.add('active');$('toCreate').classList.remove('active')};$('createBtn').onclick=createAccount;$('loginBtn').onclick=()=>login('', $('loginPassword').value);$('loginImage').onchange=e=>{if(e.target.files[0])loginFromImage(e.target.files[0])};$('finishCard').onclick=async()=>{cardInfo=null;creatingAccount=false;$('cardPassword').textContent='';show('cardSection',false);show('app');show('nav');try{await load();profileUid=user.uid;go('home')}catch(e){notify('プロフィール読み込みに失敗：'+errorText(e))}};$('logout').onclick=()=>signOut(auth);$('showLoginCardBtn').onclick=()=>{$('cardVerifyPassword').value='';$('loginCardPreview').removeAttribute('src');show('loginCardPreview',false);show('loginCardHelp',false);$('loginCardDialog').showModal()};$('generateLoginCard').onclick=displayLoginCard;$('closeLoginCard').onclick=()=>$('loginCardDialog').close();$('profileSettingsBtn').onclick=()=>go('settings');$('adminModeBtn').onclick=()=>{if(!isAdmin||!user)return;adminMode=!adminMode;$('adminModeBtn').textContent=adminMode?'運営モード':'通常モード';$('adminModeBtn').classList.toggle('mode-on',adminMode);$('adminModeBtn').setAttribute('aria-pressed',String(adminMode));show('adminTab',adminMode);show('adminBadge',adminMode);if(!adminMode&&page==='admin'){profileUid=user.uid;go('profile')}else render();notify(adminMode?'運営モードに切り替えました':'通常モードに切り替えました')};$('roadPostFab').onclick=()=>go('composer');$('roadComposerBack').onclick=()=>go('home');$('submitPost').onclick=submitPost;$('saveProfile').onclick=saveProfile;$('postImage').onchange=e=>{const f=e.target.files[0];if(!f){show('postPreview',false);return} $('postPreview').src=URL.createObjectURL(f);show('postPreview')};$('rankCategory').onchange=renderRanking;document.body.addEventListener('change',e=>{if(e.target.id==='profileSort'){profileSort=e.target.value;renderProfile()}});document.querySelectorAll('[data-rank-scope]').forEach(b=>b.onclick=()=>{period=b.dataset.rankScope;renderRanking()});document.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(x=>x.classList.toggle('active',x===b));renderRanking()});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='profile'){profileUid=user.uid;roadProfileView='road';document.querySelectorAll('#roadProfileToggle button').forEach(x=>x.classList.toggle('active',x.dataset.profileView==='road'))}go(b.dataset.page)});document.body.addEventListener('click',e=>{const person=e.target.closest('.person');if(person){if(pastOverlay.contains(person))closePast();profileUid=person.dataset.uid;go('profile')}const del=e.target.closest('.deletepost');if(del)deletePost(del.dataset.id);const photo=e.target.closest('.viewphoto');if(photo){$('largePhoto').src=photo.dataset.url;$('photoDialog').showModal()}});$('closePhoto').onclick=()=>$('photoDialog').close();$('closeLastMonth').onclick=()=>$('lastMonthDialog').close()}
 wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup')}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{user=u;isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);return}if(cardInfo||creatingAccount)return;try{const token=await u.getIdTokenResult(true);isAdmin=token.claims.admin===true}catch(err){console.warn(err)}show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await load();go(page);await showLastMonthOnce()}catch(e){notify('データ読み込みに失敗：'+errorText(e))}})}catch(e){show('setup');notify(errorText(e))}}
 
 
