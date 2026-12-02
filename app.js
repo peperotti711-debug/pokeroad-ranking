@@ -399,7 +399,9 @@ function roadHistoricalFeed(){
  feed.sort((a,b)=>b.time-a.time||(a.type==='monthly'?-2:a.type==='tier'?-1:1)-(b.type==='monthly'?-2:b.type==='tier'?-1:1)||String(b.post?.id||'').localeCompare(String(a.post?.id||'')));
  return {feed,gains,tierEvents,monthlyEvents};
 }
+let feedKind="road";
 function renderRoadFeed(){
+ if(feedKind==="ux"){renderUxFeed();return;}
  const target=$('roadFeedList');if(!target)return;
  const {feed,gains,tierEvents,monthlyEvents}=roadHistoricalFeed();
  $('roadFeedCount').textContent=`全${posts.length}件の投稿・レート帯変更${tierEvents.length}件・完走達成${monthlyEvents.length}件`;
@@ -708,7 +710,7 @@ const uxDate=p=>p.createdAt?.toDate?.()||new Date(0);
 const uxImg=src=>src&&(/^(https:\/\/res\.cloudinary\.com\/|data:image\/)/.test(src))?src:'';
 function uxStageButton(i){const s=uxStages[i];const count=uxPosts.filter(p=>p.stageIndex===i).length;return `<button class="ux-entry" data-ux-stage="${i}"><span class="ux-entry-count">${count}</span><img src="${s.img}" alt=""><b>${safe(s.name)}</b><small>${safe(s.stage)}</small><span>›</span></button>`}
 function uxRenderStages(){const q=$('uxSearch').value.trim().toLowerCase();const filtered=uxStages.map((s,i)=>i).filter(i=>(uxStages[i].name+' '+uxStages[i].stage).toLowerCase().includes(q));$('uxStageCount').textContent=`${filtered.length}件表示中（全${uxStages.length}件）`;$('uxStages').innerHTML=filtered.map(uxStageButton).join('')}
-async function uxLoad(){try{const snapshot=await getDocs(collection(db,'uxReports'));uxPosts=snapshot.docs.map(d=>({id:d.id,...d.data()}));if(uxMode)uxRender();else if(page==='profile'&&roadProfileView==='ux')renderProfile()}catch(e){notify('UXの報告データを読み込めません：'+errorText(e))}}
+async function uxLoad(){try{const snapshot=await getDocs(collection(db,'uxReports'));uxPosts=snapshot.docs.map(d=>({id:d.id,...d.data()}));if(uxMode)uxRender();else if(page==='profile'&&roadProfileView==='ux')renderProfile();else if(page==='feed'&&feedKind==='ux')renderUxFeed()}catch(e){notify('UXの報告データを読み込めません：'+errorText(e))}}
 function uxAvatar(p,uid,big=false){return avatar(p,null,big)}
 function uxEnter(){if(!user)return;show('roadPostFab',false);uxMode=true;uxPage='home';uxProfileUid=user.uid;document.body.classList.add('ux-active');show('siteHeader');for(const n of ['home','tools','ranking','feed','profile','notifications','settings','admin'])show(n+'Page',false);show('roadComposerPage',false);show('nav');show('uxRoot');show('uxTopBar',false);show('uxNav',false);uxRender();uxLoad();scrollTo(0,0)}
 function uxExit(){uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('nav');profileUid=user.uid;roadProfileView='road';go('home')}
@@ -827,10 +829,17 @@ document.getElementById('refreshRankingBtn')
 async function refreshRoadFeed(){
  const btn=document.getElementById('refreshRoadFeedBtn');if(!btn||btn.disabled)return;
  btn.disabled=true;btn.textContent='更新中…';
- try{await load();renderRoadFeed();notify('投稿一覧を更新しました！')}
+ try{await load();if(feedKind==='ux')await uxLoad();renderRoadFeed();notify('投稿一覧を更新しました！')}
  catch(e){notify('投稿一覧の更新に失敗しました：'+errorText(e))}
  finally{btn.disabled=false;btn.textContent='🔄 更新'}
 }
 document.getElementById('refreshRoadFeedBtn')?.addEventListener('click',refreshRoadFeed);
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-season-result]');if(b)showSeasonResult(b.dataset.seasonResult);});
+
+function renderUxFeed(){
+ const rows=[...uxPosts].sort((a,b)=>uxDate(b)-uxDate(a)||String(b.id).localeCompare(String(a.id)));
+ $('roadFeedCount').textContent=`全${rows.length}件のUXクリア報告`;
+ $('roadFeedList').innerHTML=rows.map(p=>{const owner=profiles[p.uid]||{},s=uxStages[p.stageIndex];return `<article class="road-chat-message"><button class="road-chat-avatar person" data-uid="${safe(p.uid)}">${avatar(owner,p.uid)}</button><div class="road-chat-content"><div class="road-chat-byline"><button class="road-chat-author person" data-uid="${safe(p.uid)}">${safe(owner.name||'ユーザー')}</button><time>${p.createdAt?.toDate?.()?dateStr(uxDate(p)):'投稿日時不明'}</time></div><div class="road-chat-bubble"><b>${safe(s?.name||'ステージ不明')} ${safe(s?.stage||'')}</b><div class="muted">クリア達成日：${safe(p.clearDate||'未入力')}</div>${uxImg(p.image)?`<img class="road-chat-image" loading="lazy" src="${safe(uxImg(p.image))}" alt="クリア画像">`:''}<div class="ux-team">${(p.team||[]).map(i=>{const m=uxMons[i];return m?`<div><img src="${safe(m.img)}" alt=""><span>${safe(m.name)}</span></div>`:''}).join('')}</div><div class="ux-post-comment">${safe(p.comment||'')}</div></div></div></article>`}).join('')||'<p class="muted">まだクリア報告がありません。</p>';
+}
+document.querySelectorAll('[data-feed-kind]').forEach(b=>b.addEventListener('click',async()=>{feedKind=b.dataset.feedKind;document.querySelectorAll('[data-feed-kind]').forEach(x=>x.classList.toggle('active',x===b));renderRoadFeed();if(feedKind==='ux')await uxLoad();}));
