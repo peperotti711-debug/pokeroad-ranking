@@ -1,14 +1,14 @@
-import {uxData,uxStageOrder} from './ux-data.js?v=20261203-uxrate';
+import {uxData,uxStageOrder as baseStageOrder} from './ux-data.js?v=20261203-uxrate';
 import {firebaseConfig} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,setPersistence,browserLocalPersistence,browserSessionPersistence,onAuthStateChanged,signOut,EmailAuthProvider,reauthenticateWithCredential} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
-import {getFirestore,doc,setDoc,getDoc,collection,addDoc,getDocs,deleteDoc,updateDoc,serverTimestamp,onSnapshot,query,orderBy,limit} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+import {getFirestore,doc,setDoc,getDoc,collection,addDoc,getDocs,deleteDoc,updateDoc,serverTimestamp,onSnapshot,query,orderBy,limit,runTransaction} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 import {cloudinaryConfig} from './cloudinary-config.js';
 const $=id=>document.getElementById(id), show=(id,on=true)=>$(id).classList.toggle('hidden',!on);
 let auth,db,user=null,uxPosts=[],uxMode=false,uxPage='home',uxStageIndex=0,uxProfileUid=null,uxEditing=null,uxTeam=[null,null,null,null],uxPhotoUrl='',uxProfileView='ux',uxRankingView='clear',uxStageView='posts',roadProfileView='road',posts=[],profiles={},period='all',page='home',profileUid=null,cardInfo=null,creatingAccount=false,isAdmin=false,adminMode=false,profileSort='new';
 const categories=['混合編成','リレーラッシュ編成','その他'];
 const categoryLabel=cat=>cat==='混合編成'?'コンボ編成':cat;
-const notify=(s)=>{const e=$('notice');e.textContent=s;show('notice');setTimeout(()=>show('notice',false),4500)};
+const notify=(s)=>{const e=$('notice');e.textContent=s;show('notice');setTimeout(()=>show('notice',false),4500);for(const id of ['adminStageDialog','announcementDialog','chatDialog']){const dialog=$(id);if(!dialog?.open)continue;const status=dialog.querySelector('.dialog-feedback');if(status){status.textContent=s;setTimeout(()=>{if(status.textContent===s)status.textContent=''},4500)}}};
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateStr=d=>new Intl.DateTimeFormat('ja-JP',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(d);
 const dateOf=p=>p.createdAt?.toDate?.()||new Date(0);
@@ -425,7 +425,7 @@ function renderRoadFeed(){
  }).join(''):'<p class="muted">まだ投稿がありません。</p>';
 }
 
-function renderAdmin(){if(!isAdmin||!adminMode)return;renderAccounts();const all=[...posts].sort((a,b)=>dateOf(b)-dateOf(a));$('adminList').innerHTML=all.length?all.map(p=>postHtml(p)).join(''):'投稿はありません';}
+function renderAdmin(){if(!isAdmin||!adminMode)return;renderAdminSections();renderAccounts();const all=[...posts].sort((a,b)=>dateOf(b)-dateOf(a));$('adminList').innerHTML=all.length?all.map(p=>postHtml(p)).join(''):'投稿はありません';}
 async function displayLoginCard(){
  if(!user)return;
  const pass=$('cardVerifyPassword').value;
@@ -481,7 +481,15 @@ async function verifyDeletionCard(){
  if(auth.currentUser?.uid!==currentUid)throw Error('ログイン中のアカウントが変更されました。もう一度ログインしてください');
 }
 async function deletePost(id){if(!user)return;const p=posts.find(x=>x.id===id);if(!p||(!(isAdmin&&adminMode)&&p.uid!==user.uid))return;if(!confirm(`この投稿を削除しますか？\n${profiles[p.uid]?.name||'ユーザー'} / ${categoryLabel(p.category)} / 残り${p.moves}手\n削除すると元に戻せません。`))return;try{await verifyDeletionCard();await deleteDoc(doc(db,'posts',id));/* Cloudinary上の画像削除にはサーバー側の認証処理が必要です。Firestoreの投稿のみ削除します。 */await load();notify('投稿を削除しました')}catch(err){notify('削除に失敗：'+errorText(err))}}
-function renderRewards(){const n=posts.filter(p=>p.uid===user.uid).length;for(const [id,m] of [['rewardS',6],['rewardM',8],['rewardL',2]])$(id).textContent='×'+(n*m).toLocaleString('ja-JP');$('rewardExp').textContent=(n*3900).toLocaleString('ja-JP');}
+function renderRewards(){
+ const mine=posts.filter(p=>p.uid===user.uid),select=$('rewardMonth'),selected=select.value||'all';
+ const months=[...new Set([monthKey(new Date()),...mine.filter(p=>dateOf(p).getTime()>0).map(p=>monthKey(dateOf(p)))])].sort().reverse();
+ select.innerHTML='<option value="all">全期間</option>'+months.map(m=>'<option value="'+m+'">'+m.replace('-','年')+'月</option>').join('');
+ select.value=months.includes(selected)?selected:'all';
+ const n=mine.filter(p=>select.value==='all'||(dateOf(p).getTime()>0&&monthKey(dateOf(p))===select.value)).length;
+ for(const [id,m] of [['rewardS',6],['rewardM',8],['rewardL',2]])$(id).textContent='×'+(n*m).toLocaleString('ja-JP');
+ $('rewardExp').textContent=(n*3900).toLocaleString('ja-JP');
+}
 let unreadLoaded=false;
 let noticeTab="road";
 let announcementStop=null,announcementRows=[],announcementReady=false;
@@ -520,8 +528,8 @@ function podiumCard(label,rows,format,ux=false){
  const sorted=[...rows].sort((a,b)=>b.value-a.value||a.uid.localeCompare(b.uid)).slice(0,5);
  return `<div class="podium-card compact-five"><div class="podium-label">${label}</div>${Array.from({length:5},(_,i)=>{const r=sorted[i],rank=r?sorted.findIndex(x=>x.value===r.value)+1:i+1,c=['#ffdc70','#d7dfed','#dfa57a'][rank-1]||'#aab7ce';return `<div class="five-row" style="--medal:${c}"><b>${rank}位</b>${r?`<button class="person five-person" data-uid="${safe(r.uid)}" data-podium-view="${ux?'ux':'road'}">${avatar(profiles[r.uid]||{},r.uid)}<span>${safe(profiles[r.uid]?.name||'ユーザー')}</span></button>`:'<span class="five-person">—</span>'}<strong>${r?format(r.value):'—'}</strong></div>`}).join('')}</div>`;
 }
-function renderPodiums(){const el=$('podiumContent');if(!el)return;const counts=podiumCounts(posts.filter(p=>monthKey(dateOf(p))===currentSeasonMonth()));const unique=[...new Map(uxPosts.filter(p=>uxStages[p.stageIndex]).map(p=>[JSON.stringify([p.uid,p.stageIndex]),p])).values()];el.innerHTML=podiumTab==='road'?podiumCard('今月の完走数',counts,n=>n+'回')+podiumCard('自己ベスト（残り手数）',ranking(null,null,true).map(p=>({uid:p.uid,value:p.moves})),n=>n+'手'):podiumCard('クリア数',podiumUxReady?podiumCounts(unique):[],n=>n+' / '+uxStages.length,true)+podiumCard('レート',podiumUxReady?uxRateRows():[],n=>n.toFixed(2)+'pt',true);document.querySelectorAll('[data-podium-tab]').forEach(b=>{const active=b.dataset.podiumTab===podiumTab;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}
-function render(){if(!user)return;renderAnnouncements();updateUnread();renderRewards();if(page==='home'&&!uxMode){renderPodiums();renderHomeLogs();}if(page==='ranking')renderRanking();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
+function renderPodiums(){const el=$('podiumContent');if(!el)return;const counts=podiumCounts(posts.filter(p=>monthKey(dateOf(p))===currentSeasonMonth()));const unique=[...new Map(uxPosts.filter(p=>activeStage(p.stageIndex)).map(p=>[JSON.stringify([p.uid,p.stageIndex]),p])).values()];el.innerHTML=podiumTab==='road'?podiumCard('今月の完走数',counts,n=>n+'回')+podiumCard('自己ベスト（残り手数）',ranking(null,null,true).map(p=>({uid:p.uid,value:p.moves})),n=>n+'手'):podiumCard('クリア数',podiumUxReady?podiumCounts(unique):[],n=>n+' / '+uxStageOrder.length,true)+podiumCard('レート',podiumUxReady?uxRateRows():[],n=>n.toFixed(2)+'pt',true);document.querySelectorAll('[data-podium-tab]').forEach(b=>{const active=b.dataset.podiumTab===podiumTab;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}
+function render(){if(!user)return;renderAnnouncements();updateUnread();renderRewards();if(page==='home'&&!uxMode){renderPodiums();renderHomeLogs();renderChatPreview();}if(page==='ranking')renderRoadView();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
 function go(next){if(uxMode){uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('nav');} if(next==='admin'&&!(isAdmin&&adminMode)){notify('運営管理を開くには運営モードに切り替えてください');return}page=next;startChat();show('roadPostFab',next==='home');show('siteHeader');show('nav',next!=='composer');$('globalUx').classList.remove('active');updateHeaderAvatar();closePostMenu();if(next==='profile'){const mine=(profileUid||user.uid)===user.uid;show('profileSettingsBtn',mine);show('showLoginCardBtn',mine);show('logout',mine);show('adminModeBtn',mine&&isAdmin);}for(const n of ['home','tools','ranking','feed','profile','notifications','settings','admin'])show(n+'Page',n===next);show('roadComposerPage',next==='composer');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===next));syncYoutubeHeader();render();if(next==='home')uxLoad();scrollTo(0,0)}
 function previousMonth(){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return monthKey(d)}
 async function buildLastMonthImage(last,results){
@@ -733,18 +741,28 @@ function setupRateCalculator(){
 }
 
 
-const uxStages=uxData.stages.map(st=>st.difficulty==='A'?{...st,points:96}:st),uxMons=uxData.mons;
-function uxBest(uid){return [...new Set(uxPosts.filter(p=>p.uid===uid).map(p=>p.stageIndex))].filter(i=>uxStages[i]).sort((a,b)=>uxStages[b].points-uxStages[a].points||uxStageOrder.indexOf(a)-uxStageOrder.indexOf(b)).slice(0,10)}
+const STAGE_RANKS=['F','E','D','C','B','A','S','SS'];
+const DEFAULT_POINTS={F:80,E:83,D:86,C:89,B:92,A:96,S:98,SS:100};
+const baseUxStages=uxData.stages.map(st=>({...st,points:st.difficulty==='A'?96:st.points,kind:'NI',bonusEligible:STAGE_RANKS.indexOf(st.difficulty)<6,deleted:false}));
+let uxStages=baseUxStages.slice(),uxStageOrder=[...baseStageOrder];
+const uxMons=uxData.mons;
+const activeStage=i=>!!uxStages[i]&&!uxStages[i].deleted;
+const bonusStage=i=>activeStage(i)&&uxStages[i].bonusEligible&&STAGE_RANKS.indexOf(uxStages[i].difficulty)<6;
+function stageKind(st){return '<span class="ux-kind '+(st.kind==='NIS'?'nis':'')+'">'+(st.kind==='NIS'?'NIS':'NIクリア')+'</span>'+(st.deleted?'<span class="ux-kind archived">対象外</span>':'')}
+function stageChoiceLabel(st){return st.name+' '+st.stage+'（'+(st.kind==='NIS'?'NIS':'NIクリア')+'）'}
+function stageName(st){return '<span class="ux-stage-name"><b>'+safe(st.name)+'</b>'+stageKind(st)+'</span>'}
+
+function uxBest(uid){return [...new Set(uxPosts.filter(p=>p.uid===uid).map(p=>p.stageIndex))].filter(activeStage).sort((a,b)=>uxStages[b].points-uxStages[a].points||uxStageOrder.indexOf(a)-uxStageOrder.indexOf(b)).slice(0,10)}
 const UX_BONUS={F:8.75,E:9.25,D:9.75,C:10.25,B:10.75,A:11.25};
-function uxBase(set){return [...set].filter(i=>uxStages[i]).map(i=>uxStages[i].points).sort((a,b)=>b-a).slice(0,10).reduce((a,b)=>a+b,0)}
-function uxBonus(uid){const set=new Set(uxPosts.filter(p=>p.uid===uid).map(p=>p.stageIndex));return Object.entries(UX_BONUS).reduce((n,[d,v])=>{const ids=uxStages.map((st,i)=>st.difficulty===d?i:-1).filter(i=>i>=0);return n+(ids.length&&ids.every(i=>set.has(i))?v:0)},0)}
+function uxBase(set){return [...set].filter(activeStage).map(i=>uxStages[i].points).sort((a,b)=>b-a).slice(0,10).reduce((a,b)=>a+b,0)}
+function uxBonus(uid){const set=new Set(uxPosts.filter(p=>p.uid===uid).map(p=>p.stageIndex));return Object.entries(UX_BONUS).reduce((n,[d,v])=>{const ids=uxStageOrder.filter(i=>bonusStage(i)&&uxStages[i].difficulty===d);return n+(ids.length&&ids.every(i=>set.has(i))?v:0)},0)}
 function uxRate(uid){return uxBest(uid).reduce((n,i)=>n+uxStages[i].points,0)+uxBonus(uid)}
-function uxRateRows(){return [...new Set(uxPosts.filter(p=>p.uid&&uxStages[p.stageIndex]).map(p=>p.uid))].map(uid=>({uid,value:uxRate(uid)}))}
+function uxRateRows(){return [...new Set(uxPosts.filter(p=>p.uid&&activeStage(p.stageIndex)).map(p=>p.uid))].map(uid=>({uid,value:uxRate(uid)}))}
 function uxDifficulty(s){return `<span class="ux-difficulty" data-difficulty="${s.difficulty}">${s.difficulty}</span>`}
 const uxDate=p=>p.createdAt?.toDate?.()||new Date(0);
 const uxImg=src=>src&&(/^(https:\/\/res\.cloudinary\.com\/|data:image\/)/.test(src))?src:'';
-function uxStageButton(i){const s=uxStages[i];const count=uxPosts.filter(p=>p.stageIndex===i).length;return `<button class="ux-entry" data-ux-stage="${i}">${uxDifficulty(s)}<span class="ux-entry-count">${count}</span><img src="${s.img}" alt=""><b>${safe(s.name)}</b><small>${safe(s.stage)}<br>${s.points}pt</small><span>›</span></button>`}
-function uxRenderStages(){const q=$('uxSearch').value.trim().toLowerCase();const filtered=uxStageOrder.filter(i=>(uxStages[i].name+' '+uxStages[i].stage).toLowerCase().includes(q));$('uxStageCount').textContent=`${filtered.length}件表示中（全${uxStages.length}件）`;$('uxStages').innerHTML=filtered.map((i,j)=>{const s=uxStages[i];return (j===0||uxStages[filtered[j-1]].difficulty!==s.difficulty?`<div class="ux-tier-heading" data-difficulty="${s.difficulty}">${s.difficulty} <span>${s.points}pt</span></div>`:'')+uxStageButton(i)}).join('')}
+function uxStageButton(i){const s=uxStages[i];const count=uxPosts.filter(p=>p.stageIndex===i).length;return `<button class="ux-entry" data-ux-stage="${i}">${uxDifficulty(s)}<span class="ux-entry-count">${count}</span><img src="${safe(s.img)}" alt="">${stageName(s)}<small>${safe(s.stage)}<br>${s.points}pt</small><span>›</span></button>`}
+function uxRenderStages(){const q=$('uxSearch').value.trim().toLowerCase();const filtered=uxStageOrder.filter(i=>(uxStages[i].name+' '+uxStages[i].stage).toLowerCase().includes(q));$('uxStageCount').textContent=`${filtered.length}件表示中（全${uxStageOrder.length}件）`;$('uxStages').innerHTML=filtered.map((i,j)=>{const s=uxStages[i];return (j===0||uxStages[filtered[j-1]].difficulty!==s.difficulty?`<div class="ux-tier-heading" data-difficulty="${s.difficulty}">${s.difficulty} <span>${stageRankPoints(s.difficulty)}</span></div>`:'')+uxStageButton(i)}).join('')}
 async function uxLoad(){try{const snapshot=await getDocs(collection(db,'uxReports'));uxPosts=snapshot.docs.map(d=>({id:d.id,...d.data()}));podiumUxReady=true;updateUnread();if(!uxMode&&page==='home'){renderPodiums();renderHomeLogs();}if(uxMode)uxRender();else if(page==='profile'&&roadProfileView==='ux')renderProfile();else if(page==='feed'&&['ux','youtube'].includes(feedKind))renderUxFeed()}catch(e){notify('UXの報告データを読み込めません：'+errorText(e))}}
 function uxAvatar(p,uid,big=false){return avatar(p,null,big)}
 function uxEnter(){if(!user)return;show('roadPostFab',false);uxMode=true;uxPage='home';uxProfileUid=user.uid;document.body.classList.add('ux-active');show('siteHeader');for(const n of ['home','tools','ranking','feed','profile','notifications','settings','admin'])show(n+'Page',false);show('roadComposerPage',false);show('nav');show('uxRoot');show('uxTopBar',false);show('uxNav',false);uxRender();uxLoad();scrollTo(0,0)}
@@ -752,7 +770,7 @@ function uxExit(){uxMode=false;document.body.classList.remove('ux-active');show(
 function uxGo(p){uxPage=p;uxRender();scrollTo(0,0)}
 function uxRender(){syncYoutubeHeader();show('siteHeader');show('nav',uxPage!=='form');show('uxMainTabs',['home','ranking','rates'].includes(uxPage));$('globalUx').classList.add('active');document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.remove('active'));updateHeaderAvatar();closePostMenu();show('uxTopBar',uxPage==='home');show('uxReturn',uxPage==='home');show('settingsPage',uxPage==='settings');show('uxRoot',uxPage!=='settings');if(uxPage==='settings')populateSettings();for(const n of ['uxHome','uxStage','uxForm','uxProfile','uxRanking','uxRates'])show(n,uxPage===n.slice(2).toLowerCase());if(uxPage==='home')uxRenderStages();if(uxPage==='stage')uxRenderStage();if(uxPage==='profile')uxRenderProfile();if(uxPage==='ranking'){uxRenderRanking()}if(uxPage==='rates'){uxRenderRates();$('uxRankingUsageList').innerHTML=uxUsageHtml();show('uxRankingUsagePanel');}document.querySelectorAll('[data-ux-page]').forEach(b=>b.classList.toggle('active',b.dataset.uxPage===(uxPage==='settings'?'profile':uxPage)))}
 function uxOpenStage(i){if(!uxStages[i])return;if(!uxMode)uxEnter();uxStageIndex=i;uxStageView='posts';uxGo('stage')}
-function uxProfileStageRow(i){const st=uxStages[i];return `<button type="button" class="ux-entry ux-profile-stage" data-ux-stage="${i}">${uxDifficulty(st)}<img src="${st.img}" alt=""><b>${safe(st.name)}</b><small>${safe(st.stage)} · ${st.points}pt</small><span>›</span></button>`}
+function uxProfileStageRow(i){const st=uxStages[i];return `<button type="button" class="ux-entry ux-profile-stage" data-ux-stage="${i}">${uxDifficulty(st)}<img src="${safe(st.img)}" alt="">${stageName(st)}<small>${safe(st.stage)} · ${st.points}pt</small><span>›</span></button>`}
 function uxProfileHtml(uid){const owner=profiles[uid]||{};const mine=uxPosts.filter(p=>p.uid===uid);const unique=[...new Set(mine.map(p=>p.stageIndex))].filter(i=>Number.isInteger(i)&&uxStages[i]);return `${profileIdentity(uid,owner,'UX NIクリア報告場')}${socialLinks(owner)?`<div class="social-links">${socialLinks(owner)}</div>`:''}<div class="panel ux-profile-progress">${uxProgressHtml(uid,"profile")}</div><details class="ux-profile-fold"><summary>ベスト枠 <small>${uxBest(uid).length} / 10枠</small></summary>${uxBest(uid).map(uxProfileStageRow).join('')||'<p class="muted">まだクリア報告がありません</p>'}</details><details class="ux-profile-fold"><summary>クリアしたステージ <small>${unique.length}件</small></summary>${unique.length?unique.map(uxProfileStageRow).join(''):'<p class="muted">まだクリア報告がありません</p>'}</details>`}
 function renderUxProfileInto(id,uid){$(id).innerHTML=uxProfileHtml(uid)}
 function uxRenderProfile(){const uid=uxProfileUid||user.uid;const mine=uid===user.uid;show('uxAccountActions',mine);$('uxProfile').querySelectorAll('[data-profile-view]').forEach(b=>b.classList.toggle('active',b.dataset.profileView===uxProfileView));if(uxProfileView==='road'){const prev=profileUid;profileUid=uid;const temp=$('profileContent').innerHTML;roadProfileView='road';renderProfile();$('uxProfileContent').innerHTML=$('profileContent').innerHTML;$('profileContent').innerHTML=temp;profileUid=prev}else renderUxProfileInto('uxProfileContent',uid)}
@@ -760,7 +778,7 @@ function uxUsageCounts(stageIndex=null){
  const counts=new Map();
  for(const post of uxPosts){
   if(stageIndex!==null&&post.stageIndex!==stageIndex)continue;
-  if(!uxStages[post.stageIndex]||!Array.isArray(post.team))continue;
+  if(!(stageIndex===null?activeStage(post.stageIndex):uxStages[post.stageIndex])||!Array.isArray(post.team))continue;
   for(const j of post.team){
    if(!Number.isInteger(j)||!uxMons[j])continue;
    counts.set(j,(counts.get(j)||0)+1);
@@ -777,10 +795,10 @@ function uxUsageHtml(stageIndex=null){
 function uxShowUsageStages(monIndex){
  const mon=uxMons[monIndex];if(!mon)return;
  const byStage=new Map();
- for(const p of uxPosts){if(!uxStages[p.stageIndex]||!Array.isArray(p.team))continue;const uses=p.team.filter(j=>j===monIndex).length;if(uses)byStage.set(p.stageIndex,(byStage.get(p.stageIndex)||0)+uses)}
+ for(const p of uxPosts){if(!activeStage(p.stageIndex)||!Array.isArray(p.team))continue;const uses=p.team.filter(j=>j===monIndex).length;if(uses)byStage.set(p.stageIndex,(byStage.get(p.stageIndex)||0)+uses)}
  const rows=[...byStage.entries()].sort((a,b)=>b[1]-a[1]||a[0]-b[0]);
  $('uxUsageDetailTitle').textContent=mon.name+' の使用ステージ';
- $('uxUsageDetailList').innerHTML=rows.length?rows.map(([idx,count],i)=>{const st=uxStages[idx];return `<button type="button" class="ux-usage-stage" data-ux-usage-stage="${idx}"><strong>${competitionRank(rows,i,r=>r[1])}位</strong><img src="${st.img}" alt=""><span><b>${safe(st.name)}</b><small>${safe(st.stage)}</small></span><strong>${count}回 ›</strong></button>`}).join(''):'<p class="muted">使用されたステージがありません。</p>';
+ $('uxUsageDetailList').innerHTML=rows.length?rows.map(([idx,count],i)=>{const st=uxStages[idx];return `<button type="button" class="ux-usage-stage" data-ux-usage-stage="${idx}"><strong>${competitionRank(rows,i,r=>r[1])}位</strong><img src="${safe(st.img)}" alt=""><span><b>${safe(st.name)}</b><small>${safe(st.stage)}</small></span><strong>${count}回 ›</strong></button>`}).join(''):'<p class="muted">使用されたステージがありません。</p>';
  $('uxUsageDetail').showModal();
 }
 function uxRenderStage(){
@@ -790,29 +808,29 @@ function uxRenderStage(){
  show('uxAdd',false);
  document.querySelectorAll('[data-ux-stage-view]').forEach(b=>b.classList.toggle('active',b.dataset.uxStageView===uxStageView));
  if(ranking){
-  const st=uxStages[uxStageIndex];$('uxStageTitle').textContent=st.name+'　'+st.stage;
+  const st=uxStages[uxStageIndex];$('uxStageTitle').innerHTML=safe(st.name+'　'+st.stage)+' '+stageKind(st);
   $('uxStageUsage').innerHTML=uxUsageHtml(uxStageIndex);
  }else uxRenderPosts();
 }
-function uxRenderPosts(){const s=uxStages[uxStageIndex];$('uxStageTitle').textContent=s.name+'　'+s.stage;const list=uxPosts.filter(p=>p.stageIndex===uxStageIndex).sort((a,b)=>uxDate(b)-uxDate(a));$('uxPosts').innerHTML=list.length?list.map(p=>{const owner=profiles[p.uid]||{};const name=safe(owner.name||'ユーザー');return `<article class="ux-post"><button class="ux-poster" data-ux-user="${safe(p.uid)}">${uxAvatar(owner,p.uid)}<span><b>${name}</b><br><small>プロフィールを見る ›</small></span></button>${p.uid===user.uid?`<button class="secondary mini" data-ux-edit="${safe(p.id)}">✎ 編集</button> <button class="danger mini" data-ux-delete="${safe(p.id)}">削除</button>`:''}<p class="muted">クリア達成日：${safe(p.clearDate||'未入力')}</p><img class="ux-photo" src="${safe(uxImg(p.image))}" alt="クリア画像"><div class="ux-team">${(p.team||[]).map(j=>{const m=uxMons[j];return `<div>${m?`<img src="${m.img}" alt=""><span>${safe(m.name)}</span>`:'—'}</div>`}).join('')}</div><div class="ux-post-comment">${uxCommentHtml(p.comment||'')}</div></article>`}).join(''):'<p class="muted">まだクリア報告がありません。右下の＋から投稿できます。</p>'}
+function uxRenderPosts(){const s=uxStages[uxStageIndex];$('uxStageTitle').innerHTML=safe(s.name+'　'+s.stage)+' '+stageKind(s);const list=uxPosts.filter(p=>p.stageIndex===uxStageIndex).sort((a,b)=>uxDate(b)-uxDate(a));$('uxPosts').innerHTML=list.length?list.map(p=>{const owner=profiles[p.uid]||{};const name=safe(owner.name||'ユーザー');return `<article class="ux-post"><button class="ux-poster" data-ux-user="${safe(p.uid)}">${uxAvatar(owner,p.uid)}<span><b>${name}</b><br><small>プロフィールを見る ›</small></span></button>${p.uid===user.uid?`<button class="secondary mini" data-ux-edit="${safe(p.id)}">✎ 編集</button> <button class="danger mini" data-ux-delete="${safe(p.id)}">削除</button>`:''}<p class="muted">クリア達成日：${safe(p.clearDate||'未入力')}</p><img class="ux-photo" src="${safe(uxImg(p.image))}" alt="クリア画像"><div class="ux-team">${(p.team||[]).map(j=>{const m=uxMons[j];return `<div>${m?`<img src="${m.img}" alt=""><span>${safe(m.name)}</span>`:'—'}</div>`}).join('')}</div><div class="ux-post-comment">${uxCommentHtml(p.comment||'')}</div></article>`}).join(''):'<p class="muted">まだクリア報告がありません。右下の＋から投稿できます。</p>'}
 function uxRenderRanking(){
  const rate=uxRankingView==='rate';document.querySelectorAll('[data-ux-ranking-view]').forEach(b=>b.classList.toggle('active',b.dataset.uxRankingView===uxRankingView));
- const map=new Map();for(const p of uxPosts){if(!uxStages[p.stageIndex]||!p.uid)continue;const set=map.get(p.uid)||new Set();set.add(p.stageIndex);map.set(p.uid,set)}
+ const map=new Map();for(const p of uxPosts){if(!activeStage(p.stageIndex)||!p.uid)continue;const set=map.get(p.uid)||new Set();set.add(p.stageIndex);map.set(p.uid,set)}
  const rows=[...map].map(([uid,stages])=>({uid,count:stages.size,value:rate?uxRate(uid):stages.size})).sort((a,b)=>b.value-a.value||a.uid.localeCompare(b.uid));
  $('uxRankTitle').textContent=rate?'レートランキング':'クリア数ランキング';$('uxRankExplain').textContent=rate?'異なるステージの獲得pt上位10枠の合計＋制覇ボーナスポイント（全期間）':'クリア報告のあるステージの種類数で順位を決定します（同じステージは1件）。';
- $('uxRankingList').innerHTML=rows.length?rows.map((r,i)=>{const owner=profiles[r.uid]||{},rank=competitionRank(rows,i,r=>r.value);return `<button class="ux-rank-person" data-ux-user="${safe(r.uid)}"><b class="ux-rank-num ${['','rank-gold','rank-silver','rank-bronze'][rank]||''}">${rank}位</b>${uxAvatar(owner,r.uid)}<span class="ux-rank-name">${safe(owner.name||'ユーザー')}</span><strong>${rate?r.value.toFixed(2)+'pt':r.count+' / '+uxStages.length+' ステージ'}</strong></button>`}).join(''):'<p class="muted">まだクリア報告がありません。</p>';
+ $('uxRankingList').innerHTML=rows.length?rows.map((r,i)=>{const owner=profiles[r.uid]||{},rank=competitionRank(rows,i,r=>r.value);return `<button class="ux-rank-person" data-ux-user="${safe(r.uid)}"><b class="ux-rank-num ${['','rank-gold','rank-silver','rank-bronze'][rank]||''}">${rank}位</b>${uxAvatar(owner,r.uid)}<span class="ux-rank-name">${safe(owner.name||'ユーザー')}</span><strong>${rate?r.value.toFixed(2)+'pt':r.count+' / '+uxStageOrder.length+' ステージ'}</strong></button>`}).join(''):'<p class="muted">まだクリア報告がありません。</p>';
 
 }
 function uxProgressHtml(uid,scope){
- const cleared=new Set(uxPosts.filter(p=>p.uid===uid&&uxStages[p.stageIndex]).map(p=>p.stageIndex));
- const total=uxStages.length, pct=total?100*cleared.size/total:0, length=2*Math.PI*63;
- return `<div class="ux-progress-top"><svg viewBox="0 0 150 150" role="img" aria-label="クリア達成率 ${pct.toFixed(1)}%"><defs><linearGradient id="uxProgressGradient-${scope}"><stop stop-color="var(--theme-accent,#57d5f5)"/><stop offset="1" stop-color="var(--theme-end,#2854d5)"/></linearGradient></defs><circle cx="75" cy="75" r="63" fill="none" stroke="#303c53" stroke-width="11"/>${pct?`<circle cx="75" cy="75" r="63" fill="none" stroke="url(#uxProgressGradient-${scope})" stroke-width="11" stroke-linecap="round" stroke-dasharray="${length*pct/100} ${length}" transform="rotate(-90 75 75)"/>`:''}<text x="75" y="49" font-size="12" text-anchor="middle" fill="#b2c1d8">クリア達成率</text><text x="75" y="80" font-size="28" font-weight="bold" text-anchor="middle" fill="#f2f5ff">${pct.toFixed(1)}%</text><text x="75" y="102" font-size="13" text-anchor="middle" fill="#b2c1d8">${cleared.size} / ${total}</text></svg><div class="ux-progress-rate"><span>UXレート</span><strong>${uxRate(uid).toFixed(2)}<small>pt</small></strong><span>ベスト枠 ${uxBest(uid).length} / 10</span><span>制覇ボーナス +${uxBonus(uid).toFixed(2)}pt</span></div></div><div class="ux-progress-grid">${['F','E','D','C','B','A','S','SS'].map(d=>{const ids=uxStages.map((st,i)=>st.difficulty===d?i:-1).filter(i=>i>=0),n=ids.filter(i=>cleared.has(i)).length;return `<button type="button" data-progress-tier="${d}" data-progress-uid="${safe(uid)}" class="ux-progress-tier ${ids.length&&n===ids.length?'complete':''}"><span class="ux-difficulty" data-difficulty="${d}">${d}</span><b>${n} / ${ids.length}</b></button>`}).join('')}</div>`;
+ const cleared=new Set(uxPosts.filter(p=>p.uid===uid&&activeStage(p.stageIndex)).map(p=>p.stageIndex));
+ const total=uxStageOrder.length, pct=total?100*cleared.size/total:0, length=2*Math.PI*63;
+ return `<div class="ux-progress-top"><svg viewBox="0 0 150 150" role="img" aria-label="クリア達成率 ${pct.toFixed(1)}%"><defs><linearGradient id="uxProgressGradient-${scope}"><stop stop-color="var(--theme-accent,#57d5f5)"/><stop offset="1" stop-color="var(--theme-end,#2854d5)"/></linearGradient></defs><circle cx="75" cy="75" r="63" fill="none" stroke="#303c53" stroke-width="11"/>${pct?`<circle cx="75" cy="75" r="63" fill="none" stroke="url(#uxProgressGradient-${scope})" stroke-width="11" stroke-linecap="round" stroke-dasharray="${length*pct/100} ${length}" transform="rotate(-90 75 75)"/>`:''}<text x="75" y="49" font-size="12" text-anchor="middle" fill="#b2c1d8">クリア達成率</text><text x="75" y="80" font-size="28" font-weight="bold" text-anchor="middle" fill="#f2f5ff">${pct.toFixed(1)}%</text><text x="75" y="102" font-size="13" text-anchor="middle" fill="#b2c1d8">${cleared.size} / ${total}</text></svg><div class="ux-progress-rate"><span>UXレート</span><strong>${uxRate(uid).toFixed(2)}<small>pt</small></strong><span>ベスト枠 ${uxBest(uid).length} / 10</span><span>制覇ボーナス +${uxBonus(uid).toFixed(2)}pt</span></div></div><div class="ux-progress-grid">${['F','E','D','C','B','A','S','SS'].map(d=>{const ids=uxStageOrder.filter(i=>uxStages[i].difficulty===d),n=ids.filter(i=>cleared.has(i)).length;return `<button type="button" data-progress-tier="${d}" data-progress-uid="${safe(uid)}" class="ux-progress-tier ${ids.length&&n===ids.length?'complete':''}"><span class="ux-difficulty" data-difficulty="${d}">${d}</span><b>${n} / ${ids.length}</b></button>`}).join('')}</div>`;
 }
 function uxRenderRates(){$('uxProgress').innerHTML=uxProgressHtml(user.uid,"stats");$('uxStatsBest').innerHTML=uxBest(user.uid).map(uxProfileStageRow).join('')||'<p class="muted">まだクリア報告がありません</p>';
- const counts=uxStages.map((_,i)=>uxPosts.filter(p=>p.stageIndex===i).length);
- const max=Math.max(1,...counts);
- const order=uxStages.map((_,i)=>i).sort((a,b)=>counts[b]-counts[a]||a-b);
- $('uxRatesList').innerHTML=order.map(i=>{const st=uxStages[i];const n=counts[i];return `<button class="ux-rate-row" data-ux-stage="${i}"><img src="${st.img}" alt=""><span class="ux-rate-main"><span class="ux-rate-label"><b>${safe(st.name)}</b><small>${safe(st.stage)}</small></span><span class="ux-rate-track"><span class="ux-rate-fill" style="width:${100*n/max}%"></span></span></span><strong>${n}件</strong></button>`}).join('');
+ const counts=Object.fromEntries(uxStageOrder.map(i=>[i,uxPosts.filter(p=>p.stageIndex===i).length]));
+ const max=Math.max(1,...Object.values(counts));
+ const order=[...uxStageOrder].sort((a,b)=>counts[b]-counts[a]||a-b);
+ $('uxRatesList').innerHTML=order.map(i=>{const st=uxStages[i];const n=counts[i];return `<button class="ux-rate-row" data-ux-stage="${i}"><img src="${safe(st.img)}" alt=""><span class="ux-rate-main"><span class="ux-rate-label"><b>${safe(st.name)}</b><small>${safe(st.stage)}</small></span><span class="ux-rate-track"><span class="ux-rate-fill" style="width:${100*n/max}%"></span></span></span><strong>${n}件</strong></button>`}).join('');
 }
 async function uxDeletePost(id){
  const post=uxPosts.find(p=>p.id===id);
@@ -820,16 +838,16 @@ async function uxDeletePost(id){
  if(!confirm('このクリア報告を削除しますか？この操作は取り消せません。'))return;
  try{await deleteDoc(doc(db,'uxReports',id));await uxLoad();notify('クリア報告を削除しました')}catch(e){notify('削除できません：'+errorText(e))}
 }
-function uxFormOpen(post=null){$('uxStageInput').value=uxStages[uxStageIndex]?.name||'';show('uxStageChoices',false);$('uxStageInput').readOnly=!!post;uxEditing=post?.id||null;uxPhotoUrl=post?.image||'';uxTeam=post?.team?.map(j=>Number.isInteger(j)?j:null)||[null,null,null,null];$('uxPhoto').value='';$('uxDate').value=post?.clearDate||'';$('uxComment').value=post?.comment||'';$('uxFormTitle').textContent=post?'クリア報告を編集':'クリア報告を投稿';$('uxSubmit').textContent=post?'変更を保存':'投稿する';$('uxPhotoExisting').textContent=post?'登録済みの画像を使用します（変更可能）':'';$('uxTeamInputs').innerHTML=[0,1,2,3].map(i=>`<div class="ux-stage-row"><label>${i+1}枠目</label><input data-ux-team-input="${i}" placeholder="ポケモン名で検索" value="${safe(uxMons[uxTeam[i]]?.name||'')}" autocomplete="off"><div class="ux-suggest" id="uxSuggest${i}"></div></div>`).join('');uxGo('form')}
+function uxFormOpen(post=null){$('uxStageInput').value=uxStages[uxStageIndex]?stageChoiceLabel(uxStages[uxStageIndex]):'';show('uxStageChoices',false);$('uxStageInput').readOnly=!!post;uxEditing=post?.id||null;uxPhotoUrl=post?.image||'';uxTeam=post?.team?.map(j=>Number.isInteger(j)?j:null)||[null,null,null,null];$('uxPhoto').value='';$('uxDate').value=post?.clearDate||'';$('uxComment').value=post?.comment||'';$('uxFormTitle').textContent=post?'クリア報告を編集':'クリア報告を投稿';$('uxSubmit').textContent=post?'変更を保存':'投稿する';$('uxPhotoExisting').textContent=post?'登録済みの画像を使用します（変更可能）':'';$('uxTeamInputs').innerHTML=[0,1,2,3].map(i=>`<div class="ux-stage-row"><label>${i+1}枠目</label><input data-ux-team-input="${i}" placeholder="ポケモン名で検索" value="${safe(uxMons[uxTeam[i]]?.name||'')}" autocomplete="off"><div class="ux-suggest" id="uxSuggest${i}"></div></div>`).join('');uxGo('form')}
 function uxSuggest(i){const input=document.querySelector(`[data-ux-team-input="${i}"]`);uxTeam[i]=null;const q=input.value.trim().toLowerCase();$('uxSuggest'+i).innerHTML=q?uxMons.map((m,j)=>({...m,j})).filter(m=>m.name.toLowerCase().includes(q)).slice(0,15).map(m=>`<button data-ux-pick="${i}" data-ux-mon="${m.j}"><img src="${m.img}" alt="">${safe(m.name)}</button>`).join(''):''}
-async function uxSubmit(){if(!user)return;if(!uxStages[uxStageIndex])return notify('クリアしたステージを選択してください');const f=$('uxPhoto').files[0];if(!f&&!uxPhotoUrl)return notify('クリアした瞬間の画像を選択してください');if(uxTeam.length!==4||uxTeam.some(j=>!Number.isInteger(j)))return notify('編成を4枠とも検索結果から選択してください');const btn=$('uxSubmit');busy(btn,true);try{const image=f?await uploadImage(f,`ux/${user.uid}/${Date.now()}.jpg`):uxPhotoUrl;const payload={uid:user.uid,stageIndex:uxStageIndex,image,clearDate:$('uxDate').value,team:[...uxTeam],comment:$('uxComment').value.trim()};if(uxEditing){const old=uxPosts.find(p=>p.id===uxEditing);if(!old||old.uid!==user.uid)throw Error('自分の投稿だけ編集できます');await updateDoc(doc(db,'uxReports',uxEditing),payload)}else await addDoc(collection(db,'uxReports'),{...payload,createdAt:serverTimestamp()});await uxLoad();uxGo('stage');notify(uxEditing?'投稿を更新しました':'クリア報告を投稿しました')}catch(e){notify('保存できません：'+errorText(e))}finally{busy(btn,false)}}
+async function uxSubmit(){if(!user)return;if(!uxStages[uxStageIndex]||(!uxEditing&&!activeStage(uxStageIndex)))return notify('クリア対象のステージを選択してください');const f=$('uxPhoto').files[0];if(!f&&!uxPhotoUrl)return notify('クリアした瞬間の画像を選択してください');if(uxTeam.length!==4||uxTeam.some(j=>!Number.isInteger(j)))return notify('編成を4枠とも検索結果から選択してください');const btn=$('uxSubmit');busy(btn,true);try{const image=f?await uploadImage(f,`ux/${user.uid}/${Date.now()}.jpg`):uxPhotoUrl;const payload={uid:user.uid,stageIndex:uxStageIndex,image,clearDate:$('uxDate').value,team:[...uxTeam],comment:$('uxComment').value.trim()};if(uxEditing){const old=uxPosts.find(p=>p.id===uxEditing);if(!old||old.uid!==user.uid)throw Error('自分の投稿だけ編集できます');await updateDoc(doc(db,'uxReports',uxEditing),payload)}else await addDoc(collection(db,'uxReports'),{...payload,createdAt:serverTimestamp()});await uxLoad();uxGo('stage');notify(uxEditing?'投稿を更新しました':'クリア報告を投稿しました')}catch(e){notify('保存できません：'+errorText(e))}finally{busy(btn,false)}}
 function uxWire(){ $('uxUsageDetailClose').onclick=()=>$('uxUsageDetail').close();$('uxEnter').onclick=uxEnter;$('uxReturn').onclick=uxExit;$('uxSearch').oninput=uxRenderStages;$('uxBack').onclick=()=>uxGo('home');$('uxFormBack').onclick=()=>uxGo(uxStages[uxStageIndex]?'stage':'home');$('uxAdd').onclick=()=>uxFormOpen();$('uxSubmit').onclick=uxSubmit;$('uxCard').onclick=()=>{$('showLoginCardBtn').click()};$('uxLogout').onclick=()=>signOut(auth);$('uxSettings').onclick=()=>uxGo('settings');document.querySelectorAll('[data-ux-page]').forEach(b=>b.onclick=()=>{if(b.dataset.uxPage==='profile'){uxProfileUid=user.uid;uxProfileView='ux'}uxGo(b.dataset.uxPage)});document.body.addEventListener('click',e=>{const usageStage=e.target.closest('[data-ux-usage-stage]');if(usageStage){$('uxUsageDetail').close();uxOpenStage(Number(usageStage.dataset.uxUsageStage));return}const usageMon=e.target.closest('[data-ux-usage-mon]');if(usageMon){uxShowUsageStages(Number(usageMon.dataset.uxUsageMon));return}const rv=e.target.closest('[data-ux-ranking-view]');if(rv){uxRankingView=rv.dataset.uxRankingView;uxRenderRanking();return}const sv=e.target.closest('[data-ux-stage-view]');if(sv){uxStageView=sv.dataset.uxStageView;uxRenderStage();return}if(e.target.closest('a.ux-youtube-link'))return;const stage=e.target.closest('[data-ux-stage]');if(stage){uxOpenStage(Number(stage.dataset.uxStage));return}const pick=e.target.closest('[data-ux-pick]');if(pick){const i=Number(pick.dataset.uxPick),j=Number(pick.dataset.uxMon);uxTeam[i]=j;document.querySelector(`[data-ux-team-input="${i}"]`).value=uxMons[j].name;$('uxSuggest'+i).innerHTML='';return}const del=e.target.closest('[data-ux-delete]');if(del){uxDeletePost(del.dataset.uxDelete);return}const edit=e.target.closest('[data-ux-edit]');if(edit){const post=uxPosts.find(p=>p.id===edit.dataset.uxEdit&&p.uid===user.uid);if(post)uxFormOpen(post);return}const person=e.target.closest('[data-ux-user]');if(person){uxProfileUid=person.dataset.uxUser;uxProfileView='ux';uxGo('profile');return}const toggle=e.target.closest('[data-profile-view]');if(toggle){if(uxMode){uxProfileView=toggle.dataset.profileView;uxRenderProfile()}else{roadProfileView=toggle.dataset.profileView;document.querySelectorAll('#roadProfileToggle button').forEach(b=>b.classList.toggle('active',b.dataset.profileView===roadProfileView));renderProfile();if(roadProfileView==='ux')uxLoad()}}});$('uxTeamInputs').addEventListener('input',e=>{if(e.target.matches('[data-ux-team-input]'))uxSuggest(Number(e.target.dataset.uxTeamInput))})}
 
 function closePostMenu(){show('postMenu',false);show('postShade',false);$('globalPlus').textContent='＋';$('globalPlus').setAttribute('aria-expanded','false')}
 function updateHeaderAvatar(){if(!user)return;const b=document.querySelector('#siteHeader [data-page=profile]');const owner=profiles[user.uid]||{};const url=owner.avatar||owner.icon||owner.photoURL||'';if(url){let im=b.querySelector('img');if(!im){im=document.createElement('img');im.alt='プロフィール';b.append(im)}im.src=url;const svg=b.querySelector('svg');if(svg)svg.style.display='none'}else{b.querySelector('img')?.remove();const svg=b.querySelector('svg');if(svg)svg.style.display=''}}
-function stageChoices(){const q=$('uxStageInput').value.trim().toLowerCase();$('uxStageChoices').innerHTML=uxStageOrder.map(i=>({st:uxStages[i],i})).filter(({st})=>(st.name+' '+st.stage).toLowerCase().includes(q)).map(({st,i})=>`<button type="button" data-stage-choice="${i}"><img src="${st.img}" alt="">${safe(st.name)} ${safe(st.stage)}</button>`).join('')||'<p>該当するステージがありません</p>';show('uxStageChoices')}
+function stageChoices(){const q=$('uxStageInput').value.trim().toLowerCase();$('uxStageChoices').innerHTML=uxStageOrder.map(i=>({st:uxStages[i],i})).filter(({st})=>(st.name+' '+st.stage).toLowerCase().includes(q)).map(({st,i})=>`<button type="button" data-stage-choice="${i}"><img src="${safe(st.img)}" alt="">${safe(st.name)} ${safe(st.stage)} ${stageKind(st)}</button>`).join('')||'<p>該当するステージがありません</p>';show('uxStageChoices')}
 function wire(){
- $('globalUx').onclick=uxEnter;$('globalPlus').onclick=()=>{if(!$('postMenu').classList.contains('hidden'))return closePostMenu();show('postMenu');show('postShade');$('globalPlus').textContent='×';$('globalPlus').setAttribute('aria-expanded','true')};$('postShade').onclick=closePostMenu;$('postRoad').onclick=()=>go('composer');$('postUx').onclick=()=>{uxEnter();uxStageIndex=-1;uxFormOpen();};$('uxStageInput').onfocus=()=>{if(!uxEditing){$('uxStageInput').select();stageChoices()}};$('uxStageInput').oninput=()=>{uxStageIndex=-1;stageChoices()};$('uxStageChoices').onclick=e=>{const b=e.target.closest('[data-stage-choice]');if(!b)return;uxStageIndex=Number(b.dataset.stageChoice);$('uxStageInput').value=uxStages[uxStageIndex].name+' '+uxStages[uxStageIndex].stage;show('uxStageChoices',false)};document.addEventListener('keydown',e=>{if(e.key==='Escape')closePostMenu()});
+ $('globalUx').onclick=uxEnter;$('globalPlus').onclick=()=>{if(!$('postMenu').classList.contains('hidden'))return closePostMenu();show('postMenu');show('postShade');$('globalPlus').textContent='×';$('globalPlus').setAttribute('aria-expanded','true')};$('postShade').onclick=closePostMenu;$('postRoad').onclick=()=>go('composer');$('postUx').onclick=()=>{uxEnter();uxStageIndex=-1;uxFormOpen();};$('uxStageInput').onfocus=()=>{if(!uxEditing){$('uxStageInput').select();stageChoices()}};$('uxStageInput').oninput=()=>{uxStageIndex=-1;stageChoices()};$('uxStageChoices').onclick=e=>{const b=e.target.closest('[data-stage-choice]');if(!b)return;uxStageIndex=Number(b.dataset.stageChoice);$('uxStageInput').value=stageChoiceLabel(uxStages[uxStageIndex]);show('uxStageChoices',false)};document.addEventListener('keydown',e=>{if(e.key==='Escape')closePostMenu()});
 
  uxWire();
  setupRateCalculator();
@@ -841,11 +859,11 @@ function wire(){
  pastOverlay.addEventListener('change',e=>{if(e.target.id==='pastSeasonSelect')archiveMonth=e.target.value;if(e.target.id==='pastCategorySelect')archiveCategory=e.target.value;renderPastRankings()});
  pastOverlay.addEventListener('click',e=>{const b=e.target.closest('[data-archive-mode]');if(b){archiveMode=b.dataset.archiveMode;renderPastRankings()}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pastOverlay.classList.contains('hidden'))closePast()});
- const helpOverlay=$('rankingHelpOverlay');const closeHelp=()=>{helpOverlay.classList.add('hidden');document.body.style.overflow='';$('openRankingHelp').focus()};$('openRankingHelp').onclick=()=>{helpOverlay.classList.remove('hidden');document.body.style.overflow='hidden';$('rankingHelpDialog').scrollTop=0;$('closeRankingHelp').focus()};$('closeRankingHelp').onclick=closeHelp;helpOverlay.addEventListener('click',e=>{if(e.target===helpOverlay)closeHelp()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpOverlay.classList.contains('hidden'))closeHelp()}); $('toCreate').onclick=()=>{show('createView');show('loginView',false);$('toCreate').classList.add('active');$('toLogin').classList.remove('active')};$('toLogin').onclick=()=>{show('createView',false);show('loginView');$('toLogin').classList.add('active');$('toCreate').classList.remove('active')};$('createBtn').onclick=createAccount;$('loginBtn').onclick=()=>login('', $('loginPassword').value);$('loginImage').onchange=e=>{if(e.target.files[0])loginFromImage(e.target.files[0])};$('finishCard').onclick=async()=>{cardInfo=null;creatingAccount=false;$('cardPassword').textContent='';show('cardSection',false);show('app');show('nav');try{await load();profileUid=user.uid;go('home')}catch(e){notify('プロフィール読み込みに失敗：'+errorText(e))}};$('logout').onclick=()=>signOut(auth);$('showLoginCardBtn').onclick=()=>{$('cardVerifyPassword').value='';$('loginCardPreview').removeAttribute('src');show('loginCardPreview',false);show('loginCardHelp',false);$('loginCardDialog').showModal()};$('generateLoginCard').onclick=displayLoginCard;$('closeLoginCard').onclick=()=>$('loginCardDialog').close();$('profileSettingsBtn').onclick=()=>go('settings');$('adminModeBtn').onclick=()=>{if(!isAdmin||!user)return;adminMode=!adminMode;$('adminModeBtn').textContent=adminMode?'運営モード':'通常モード';$('adminModeBtn').classList.toggle('mode-on',adminMode);$('adminModeBtn').setAttribute('aria-pressed',String(adminMode));show('adminTab',adminMode);show('adminBadge',adminMode);if(!adminMode&&page==='admin'){profileUid=user.uid;go('profile')}else render();notify(adminMode?'運営モードに切り替えました':'通常モードに切り替えました')};$('roadPostFab').onclick=()=>go('composer');$('roadComposerBack').onclick=()=>go('home');$('submitPost').onclick=submitPost;$('saveProfile').onclick=saveProfile;$('postImage').onchange=e=>{const f=e.target.files[0];if(!f){show('postPreview',false);return} $('postPreview').src=URL.createObjectURL(f);show('postPreview')};$('rankCategory').onchange=renderRanking;document.body.addEventListener('change',e=>{if(e.target.id==='profileSort'){profileSort=e.target.value;renderProfile()}});document.querySelectorAll('[data-rank-scope]').forEach(b=>b.onclick=()=>{period=b.dataset.rankScope;renderRanking()});document.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(x=>x.classList.toggle('active',x===b));renderRanking()});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='feed'&&feedKind==='youtube')feedKind='road';if(b.dataset.page==='profile'){profileUid=user.uid;roadProfileView='road';document.querySelectorAll('#roadProfileToggle button').forEach(x=>x.classList.toggle('active',x.dataset.profileView==='road'))}go(b.dataset.page)});document.body.addEventListener('click',e=>{const person=e.target.closest('.person');if(person){if(pastOverlay.contains(person))closePast();profileUid=person.dataset.uid;if(person.dataset.podiumView)roadProfileView=person.dataset.podiumView;go('profile')}const del=e.target.closest('.deletepost');if(del)deletePost(del.dataset.id);const photo=e.target.closest('.viewphoto');if(photo){$('largePhoto').src=photo.dataset.url;$('photoDialog').showModal()}});$('closePhoto').onclick=()=>$('photoDialog').close();$('closeLastMonth').onclick=()=>$('lastMonthDialog').close()}
+ const helpOverlay=$('rankingHelpOverlay');const closeHelp=()=>{helpOverlay.classList.add('hidden');document.body.style.overflow='';$('openRankingHelp').focus()};$('openRankingHelp').onclick=()=>{helpOverlay.classList.remove('hidden');document.body.style.overflow='hidden';$('rankingHelpDialog').scrollTop=0;$('closeRankingHelp').focus()};$('closeRankingHelp').onclick=closeHelp;helpOverlay.addEventListener('click',e=>{if(e.target===helpOverlay)closeHelp()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpOverlay.classList.contains('hidden'))closeHelp()}); $('toCreate').onclick=()=>{show('createView');show('loginView',false);$('toCreate').classList.add('active');$('toLogin').classList.remove('active')};$('toLogin').onclick=()=>{show('createView',false);show('loginView');$('toLogin').classList.add('active');$('toCreate').classList.remove('active')};$('createBtn').onclick=createAccount;$('loginBtn').onclick=()=>login('', $('loginPassword').value);$('loginImage').onchange=e=>{if(e.target.files[0])loginFromImage(e.target.files[0])};$('finishCard').onclick=async()=>{cardInfo=null;creatingAccount=false;$('cardPassword').textContent='';show('cardSection',false);show('app');show('nav');try{await load();profileUid=user.uid;go('home')}catch(e){notify('プロフィール読み込みに失敗：'+errorText(e))}};$('logout').onclick=()=>signOut(auth);$('showLoginCardBtn').onclick=()=>{$('cardVerifyPassword').value='';$('loginCardPreview').removeAttribute('src');show('loginCardPreview',false);show('loginCardHelp',false);$('loginCardDialog').showModal()};$('generateLoginCard').onclick=displayLoginCard;$('closeLoginCard').onclick=()=>$('loginCardDialog').close();$('profileSettingsBtn').onclick=()=>go('settings');$('adminModeBtn').onclick=()=>{if(!isAdmin||!user)return;adminMode=!adminMode;$('adminModeBtn').textContent=adminMode?'運営モード':'通常モード';$('adminModeBtn').classList.toggle('mode-on',adminMode);$('adminModeBtn').setAttribute('aria-pressed',String(adminMode));show('adminTab',adminMode);show('adminBadge',adminMode);if(!adminMode&&page==='admin'){if($('adminStageDialog').open)$('adminStageDialog').close();profileUid=user.uid;go('profile')}else render();notify(adminMode?'運営モードに切り替えました':'通常モードに切り替えました')};$('roadPostFab').onclick=()=>go('composer');$('roadComposerBack').onclick=()=>go('home');$('submitPost').onclick=submitPost;$('saveProfile').onclick=saveProfile;$('postImage').onchange=e=>{const f=e.target.files[0];if(!f){show('postPreview',false);return} $('postPreview').src=URL.createObjectURL(f);show('postPreview')};$('rankCategory').onchange=renderRanking;document.body.addEventListener('change',e=>{if(e.target.id==='profileSort'){profileSort=e.target.value;renderProfile()}});document.querySelectorAll('[data-rank-scope]').forEach(b=>b.onclick=()=>{period=b.dataset.rankScope;renderRanking()});document.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(x=>x.classList.toggle('active',x===b));renderRanking()});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='feed'&&feedKind==='youtube')feedKind='road';if(b.dataset.page==='profile'){profileUid=user.uid;roadProfileView='road';document.querySelectorAll('#roadProfileToggle button').forEach(x=>x.classList.toggle('active',x.dataset.profileView==='road'))}go(b.dataset.page)});document.body.addEventListener('click',e=>{const person=e.target.closest('.person');if(person){if(pastOverlay.contains(person))closePast();profileUid=person.dataset.uid;if(person.dataset.podiumView)roadProfileView=person.dataset.podiumView;go('profile')}const del=e.target.closest('.deletepost');if(del)deletePost(del.dataset.id);const photo=e.target.closest('.viewphoto');if(photo){$('largePhoto').src=photo.dataset.url;$('photoDialog').showModal()}});$('closePhoto').onclick=()=>$('photoDialog').close();$('closeLastMonth').onclick=()=>$('lastMonthDialog').close()}
 function finishStartup(){clearTimeout(window.startupTimer);const el=$('startupLoading');if(el){el.classList.add('done');setTimeout(()=>el.remove(),220)}}
 $('homeRefresh').onclick=()=>location.reload();
 document.querySelectorAll('[data-notice-tab]').forEach(b=>b.onclick=()=>{noticeTab=b.dataset.noticeTab;const road=noticeTab==='road';show('notificationsList',road);show('updateNoticeList',!road);document.querySelectorAll('[data-notice-tab]').forEach(t=>{t.classList.toggle('active',t===b);t.setAttribute('aria-selected',String(t===b))});updateUnread()});
-$('adminAccountSearch').oninput=renderAccounts;document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.road-chat-bubble[data-ux-stage]')){e.preventDefault();uxOpenStage(Number(e.target.dataset.uxStage))}});wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup');finishStartup()}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{stopAnnouncements();stopChat();if($('logsDialog').open)$('logsDialog').close();user=u;unreadLoaded=false;podiumUxReady=false;uxPosts=[];isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){podiumUxReady=false;uxPosts=[];closePostMenu();uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);finishStartup();return}if(cardInfo||creatingAccount){finishStartup();return;}try{const token=await u.getIdTokenResult(true);isAdmin=token.claims.admin===true}catch(err){console.warn(err)}show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await load();startAnnouncements();go(page);finishStartup();await showLastMonthOnce()}catch(e){notify('データ読み込みに失敗：'+errorText(e))}finally{finishStartup()}})}catch(e){show('setup');notify(errorText(e));finishStartup()}}
+$('adminAccountSearch').oninput=renderAccounts;document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.road-chat-bubble[data-ux-stage]')){e.preventDefault();uxOpenStage(Number(e.target.dataset.uxStage))}});wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup');finishStartup()}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{stopAnnouncements();stopChat();stopSiteSettings();if($('logsDialog').open)$('logsDialog').close();user=u;unreadLoaded=false;podiumUxReady=false;uxPosts=[];isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){podiumUxReady=false;uxPosts=[];closePostMenu();uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);finishStartup();return}if(cardInfo||creatingAccount){finishStartup();return;}try{const token=await u.getIdTokenResult(true);isAdmin=token.claims.admin===true}catch(err){console.warn(err)}show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await startSiteSettings(u.uid);if(user?.uid!==u.uid)return;await load();startAnnouncements();go(page);finishStartup();await showLastMonthOnce()}catch(e){notify('データ読み込みに失敗：'+errorText(e))}finally{finishStartup()}})}catch(e){show('setup');notify(errorText(e));finishStartup()}}
 
 
 // Refresh the full historical feed using the same Firestore collections as the rest of the site.
@@ -863,7 +881,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-season-res
 function renderUxFeed(){
  const rows=uxPosts.filter(p=>feedKind!=='youtube'||youtubeUrls(p.comment).length).sort((a,b)=>uxDate(b)-uxDate(a)||String(b.id).localeCompare(String(a.id)));
  $('roadFeedCount').textContent=`全${rows.length}件のUXクリア報告`;
- $('roadFeedList').innerHTML=rows.map(p=>{const owner=profiles[p.uid]||{},s=uxStages[p.stageIndex];return `<article class="road-chat-message"><button class="road-chat-avatar person" data-uid="${safe(p.uid)}">${avatar(owner,p.uid)}</button><div class="road-chat-content"><div class="road-chat-byline"><button class="road-chat-author person" data-uid="${safe(p.uid)}">${safe(owner.name||'ユーザー')}</button><time>${p.createdAt?.toDate?.()?dateStr(uxDate(p)):'投稿日時不明'}</time></div><div class="road-chat-bubble" ${s?`data-ux-stage="${p.stageIndex}" role="button" tabindex="0"`:""}><b>${safe(s?.name||'ステージ不明')} ${safe(s?.stage||'')}</b><div class="muted">クリア達成日：${safe(p.clearDate||'未入力')}</div>${uxImg(p.image)?`<img class="road-chat-image" loading="lazy" src="${safe(uxImg(p.image))}" alt="クリア画像">`:''}<div class="ux-team">${(p.team||[]).map(i=>{const m=uxMons[i];return m?`<div><img src="${safe(m.img)}" alt=""><span>${safe(m.name)}</span></div>`:''}).join('')}</div><div class="ux-post-comment">${uxCommentHtml(p.comment||'')}</div></div></div></article>`}).join('')||'<p class="muted">まだクリア報告がありません。</p>';
+ $('roadFeedList').innerHTML=rows.map(p=>{const owner=profiles[p.uid]||{},s=uxStages[p.stageIndex];return `<article class="road-chat-message"><button class="road-chat-avatar person" data-uid="${safe(p.uid)}">${avatar(owner,p.uid)}</button><div class="road-chat-content"><div class="road-chat-byline"><button class="road-chat-author person" data-uid="${safe(p.uid)}">${safe(owner.name||'ユーザー')}</button><time>${p.createdAt?.toDate?.()?dateStr(uxDate(p)):'投稿日時不明'}</time></div><div class="road-chat-bubble" ${s?`data-ux-stage="${p.stageIndex}" role="button" tabindex="0"`:""}><b>${safe(s?.name||'ステージ不明')} ${safe(s?.stage||'')}</b> ${s?stageKind(s):''}<div class="muted">クリア達成日：${safe(p.clearDate||'未入力')}</div>${uxImg(p.image)?`<img class="road-chat-image" loading="lazy" src="${safe(uxImg(p.image))}" alt="クリア画像">`:''}<div class="ux-team">${(p.team||[]).map(i=>{const m=uxMons[i];return m?`<div><img src="${safe(m.img)}" alt=""><span>${safe(m.name)}</span></div>`:''}).join('')}</div><div class="ux-post-comment">${uxCommentHtml(p.comment||'')}</div></div></div></article>`}).join('')||'<p class="muted">まだクリア報告がありません。</p>';
 }
 document.querySelectorAll('[data-feed-kind]').forEach(b=>b.addEventListener('click',async()=>{feedKind=b.dataset.feedKind;document.querySelectorAll('[data-feed-kind]').forEach(x=>x.classList.toggle('active',x===b));renderRoadFeed();if(feedKind!=='road')await uxLoad();}));
 
@@ -875,13 +893,24 @@ $('tierRows').addEventListener('click',e=>{if(e.target.closest('[data-ux-stage]'
 document.addEventListener('click',e=>{const b=e.target.closest('[data-progress-tier]');if(b)openTier(b.dataset.progressTier,b.dataset.progressUid)});
 $('youtubeHeader').onclick=()=>{feedKind='youtube';go('feed');document.querySelectorAll('[data-feed-kind]').forEach(b=>b.classList.toggle('active',b.dataset.feedKind==='youtube'));uxLoad()};
 
-const CHAT_VISIBLE=false;
+const CHAT_VISIBLE=true;
 let chatStop=null,chatUid=null,chatRows=[],chatSeen=new Set(),chatReady=false;
-function stopChat(){if(chatStop)chatStop();chatStop=null;chatUid=null;chatRows=[];chatReady=false;chatSeen=new Set();if($('chatDialog').open)$('chatDialog').close();$('chatInput').value='';$('chatList').replaceChildren();$('chatBadge').hidden=true;}
+function stopChat(){if(chatStop)chatStop();chatStop=null;chatUid=null;chatRows=[];chatReady=false;chatSeen=new Set();if($('chatDialog').open)$('chatDialog').close();$('chatInput').value='';$('chatList').replaceChildren();$('chatBadge').hidden=true;$('homeChatRows').innerHTML='<p class="muted">読み込み中…</p>';}
 function chatKey(){return 'community-chat-seen:'+user.uid;}
-function startChat(){if(!CHAT_VISIBLE||!user||!db||chatUid===user.uid)return;chatUid=user.uid;const uid=user.uid;chatStop=onSnapshot(query(collection(db,'communityChat'),orderBy('createdAt','desc'),limit(100)),snap=>{if(user?.uid!==uid)return;chatRows=snap.docs.map(d=>({id:d.id,...d.data()})).reverse();if(!chatReady){try{chatSeen=new Set(JSON.parse(localStorage.getItem(chatKey())||'null')||chatRows.map(x=>x.id))}catch{chatSeen=new Set(chatRows.map(x=>x.id))}chatReady=true;}renderChat();},()=>{if(user?.uid===uid)$('chatStatus').textContent='チャットを読み込めません。Firebaseルールを確認してください。';});}
-function chatLinks(el,value){const re=/https?:\/\/[^\s<>「」『』、。]+/gi;let last=0;for(const m of String(value).matchAll(re)){el.append(document.createTextNode(value.slice(last,m.index)));const url=m[0].replace(/[.,!?;:]+$/,'');const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=url;el.append(a,document.createTextNode(m[0].slice(url.length)));last=m.index+m[0].length;}el.append(document.createTextNode(value.slice(last)));}
-function renderChat(){if(!user)return;const open=$('chatDialog').open;if(open){chatSeen=new Set(chatRows.map(x=>x.id));}try{localStorage.setItem(chatKey(),JSON.stringify([...chatSeen].filter(id=>chatRows.some(x=>x.id===id))))}catch{}const n=chatRows.filter(x=>x.uid!==user.uid&&!chatSeen.has(x.id)).length;$('chatBadge').hidden=!n;$('chatBadge').textContent=n;if(!open)return;const list=$('chatList');const bottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;list.replaceChildren();$('chatStatus').textContent=chatRows.length?'':'まだメッセージはありません';for(const m of chatRows){const mine=m.uid===user.uid,p=profiles[m.uid]||{};const row=document.createElement('article');row.className='community-message'+(mine?' mine':'');row.innerHTML=`<div class="community-avatar">${avatar(p,m.uid)}</div><div class="community-body"><div class="community-byline">${safe(p.name||'ユーザー')} <small>${safe(dateStr(dateOf(m)))}</small></div><div class="community-bubble"></div><div class="community-actions"></div></div>`;chatLinks(row.querySelector('.community-bubble'),String(m.text||''));const actions=row.querySelector('.community-actions');const action=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;actions.append(b)};if(isAdmin&&adminMode)action('通報確認',async()=>{try{const reports=await getDocs(collection(db,'communityChat',m.id,'reports'));notify('通報件数：'+reports.size+'件')}catch(e){notify('通報を確認できません')}});if(mine||(isAdmin&&adminMode))action('削除',async()=>{if(confirm('メッセージを削除しますか？'))try{await deleteDoc(doc(db,'communityChat',m.id))}catch(e){notify('削除できません')}});if(!mine)action('通報',async()=>{if(confirm('このメッセージを運営に通報しますか？'))try{await setDoc(doc(db,'communityChat',m.id,'reports',user.uid),{createdAt:serverTimestamp()});notify('通報しました')}catch(e){notify('通報できません')}});list.append(row);}if(bottom)list.scrollTop=list.scrollHeight;}
+function startChat(){if(!CHAT_VISIBLE||!user||!db||chatUid===user.uid)return;chatUid=user.uid;const uid=user.uid;chatStop=onSnapshot(query(collection(db,'communityChat'),orderBy('createdAt','desc'),limit(100)),snap=>{if(user?.uid!==uid)return;chatRows=snap.docs.map(d=>({id:d.id,...d.data()})).reverse();if(!chatReady){try{chatSeen=new Set(JSON.parse(localStorage.getItem(chatKey())||'null')||chatRows.map(x=>x.id))}catch{chatSeen=new Set(chatRows.map(x=>x.id))}chatReady=true;}renderChat();},()=>{if(user?.uid===uid){$('chatStatus').textContent='チャットを読み込めません。Firebaseルールを確認してください。';$('homeChatRows').textContent=$('chatStatus').textContent;}});}
+function chatLinks(el,value){
+ const source=String(value??''),re=/https?:\/\/[^\s<>"'「」『』、。！？]+/gi;let last=0;
+ for(const m of source.matchAll(re)){
+  el.append(document.createTextNode(source.slice(last,m.index)));
+  let url=m[0].replace(/[.,!?;:）】]+$/,'');
+  while(url.endsWith(')')&&(url.match(/\)/g)||[]).length>(url.match(/\(/g)||[]).length)url=url.slice(0,-1);
+  const href=httpUrl(url);
+  if(href){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=url;el.append(a,document.createTextNode(m[0].slice(url.length)))}else el.append(document.createTextNode(m[0]));
+  last=m.index+m[0].length;
+ }
+ el.append(document.createTextNode(source.slice(last)));
+}
+function renderChat(){if(!user)return;const open=$('chatDialog').open;if(open){chatSeen=new Set(chatRows.map(x=>x.id));}try{localStorage.setItem(chatKey(),JSON.stringify([...chatSeen].filter(id=>chatRows.some(x=>x.id===id))))}catch{}const n=chatRows.filter(x=>x.uid!==user.uid&&!chatSeen.has(x.id)).length;$('chatBadge').hidden=!n;$('chatBadge').textContent=n;renderChatPreview();if(!open)return;const list=$('chatList');const bottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;list.replaceChildren();$('chatStatus').textContent=chatRows.length?'':'まだメッセージはありません';for(const m of chatRows){const mine=m.uid===user.uid,p=profiles[m.uid]||{};const row=document.createElement('article');row.className='community-message'+(mine?' mine':'');row.innerHTML=`<div class="community-avatar">${avatar(p,m.uid)}</div><div class="community-body"><div class="community-byline">${safe(p.name||'ユーザー')} <small>${safe(dateStr(dateOf(m)))}</small></div><div class="community-bubble"></div><div class="community-actions"></div></div>`;chatLinks(row.querySelector('.community-bubble'),String(m.text||''));const actions=row.querySelector('.community-actions');const action=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;actions.append(b)};if(isAdmin&&adminMode)action('通報確認',async()=>{try{const reports=await getDocs(collection(db,'communityChat',m.id,'reports'));notify('通報件数：'+reports.size+'件')}catch(e){notify('通報を確認できません')}});if(mine||(isAdmin&&adminMode))action('削除',async()=>{if(confirm('メッセージを削除しますか？'))try{await deleteDoc(doc(db,'communityChat',m.id))}catch(e){notify('削除できません')}});if(!mine)action('通報',async()=>{if(confirm('このメッセージを運営に通報しますか？'))try{await setDoc(doc(db,'communityChat',m.id,'reports',user.uid),{createdAt:serverTimestamp()});notify('通報しました')}catch(e){notify('通報できません')}});list.append(row);}if(bottom)list.scrollTop=list.scrollHeight;}
 $('openChat').hidden=!CHAT_VISIBLE;
 $('openChat').onclick=()=>{if(!user)return;startChat();$('chatDialog').showModal();renderChat();$('chatList').scrollTop=$('chatList').scrollHeight;};$('closeChat').onclick=()=>$('chatDialog').close();$('chatForm').onsubmit=async e=>{e.preventDefault();if(!user)return;const input=$('chatInput'),text=input.value.trim(),b=$('chatSend');if(!text||text.length>1000||b.disabled)return;b.disabled=true;try{await addDoc(collection(db,'communityChat'),{uid:user.uid,text,createdAt:serverTimestamp()});input.value='';}catch(err){$('chatStatus').textContent='送信できません。Firebaseルールを確認してください。'}finally{b.disabled=false;}};
 document.querySelectorAll('[data-podium-tab]').forEach(b=>b.onclick=()=>{podiumTab=b.dataset.podiumTab;renderPodiums()});
@@ -891,12 +920,13 @@ function homeLogEvents(){
  const {gains,monthlyEvents}=roadHistoricalFeed();
  const rows=posts.map(p=>({kind:'road',uid:p.uid,time:dateOf(p).getTime(),message:`が${p.category==='その他'?'その他編成':categoryLabel(p.category)}で残り手数${p.moves}手で完走しました`,pt:gains.get(p.id)??0}));
  for(const e of monthlyEvents){const season=seasonForMonth(monthKey(dateOf(e.post)));if(season)rows.push({kind:'road',uid:e.uid,time:e.time,message:`が${season}完走${e.count}回達成しました`,milestone:true});}
- const totals=new Map();for(const stage of uxStages)totals.set(stage.difficulty,(totals.get(stage.difficulty)||0)+1);
+ const totals=new Map();for(const i of uxStageOrder.filter(bonusStage)){const stage=uxStages[i];totals.set(stage.difficulty,(totals.get(stage.difficulty)||0)+1);}
  const seen=new Map(), bestSeen=new Map();
  for(const p of [...uxPosts].sort((a,b)=>uxDate(a)-uxDate(b)||String(a.id).localeCompare(String(b.id)))){
   const stage=uxStages[p.stageIndex];if(!stage)continue;
   const time=uxDate(p).getTime();const bestSet=bestSeen.get(p.uid)||new Set();const before=uxBase(bestSet);bestSet.add(p.stageIndex);bestSeen.set(p.uid,bestSet);const gain=uxBase(bestSet)-before;rows.push({kind:'ux',uid:p.uid,time,message:`が${stage.name}をクリアしました`,pt:gain});
-  const key=JSON.stringify([p.uid,stage.difficulty]);if(!seen.has(key))seen.set(key,new Set());const set=seen.get(key);if(!set.has(p.stageIndex)){set.add(p.stageIndex);if(set.size===totals.get(stage.difficulty))rows.push({kind:'ux',uid:p.uid,time,message:`が${stage.difficulty}ランクを制覇しました`,pt:UX_BONUS[stage.difficulty],milestone:true});}
+  if(!bonusStage(p.stageIndex))continue;
+  const key=JSON.stringify([p.uid,stage.difficulty]);if(!seen.has(key))seen.set(key,new Set());const set=seen.get(key);if(!set.has(p.stageIndex)){set.add(p.stageIndex);if(UX_BONUS[stage.difficulty]!==undefined&&set.size===totals.get(stage.difficulty))rows.push({kind:'ux',uid:p.uid,time,message:`が${stage.difficulty}ランクを制覇しました`,pt:UX_BONUS[stage.difficulty],milestone:true});}
  }
  return rows.sort((a,b)=>b.time-a.time||Number(!!b.milestone)-Number(!!a.milestone));
 }
@@ -909,7 +939,232 @@ $('logsDialog').addEventListener('click',e=>{if(e.target.closest('.person'))$('l
 
 function stopAnnouncements(){if(announcementStop)announcementStop();announcementStop=null;announcementRows=[];announcementReady=false;document.querySelectorAll('[data-announcement]').forEach(e=>e.remove());$('announcementStatus').textContent='';if($('announcementDialog').open)$('announcementDialog').close();}
 function startAnnouncements(){if(!user||!db||announcementStop)return;const uid=user.uid;announcementStop=onSnapshot(collection(db,'announcements'),snap=>{if(user?.uid!==uid)return;announcementRows=snap.docs.map(d=>({id:d.id,...d.data()}));announcementReady=true;$('announcementStatus').textContent='';renderAnnouncements();updateUnread();},err=>{if(user?.uid===uid){$('announcementStatus').textContent='アナウンスの読み込みに失敗しました。';console.warn(err);}});}
-function renderAnnouncements(){show('announcementOpen',!!(isAdmin&&adminMode));const list=$('updateNoticeList');list.querySelectorAll('[data-announcement]').forEach(e=>e.remove());for(const a of announcementRows){const el=document.createElement('article');el.dataset.announcement=a.id;el.dataset.updateId='announcement:'+a.id;el.dataset.sort=String(a.createdAt?.toMillis?.()||0);const date=document.createElement('small');date.className='muted';date.textContent=(a.createdAt?.toDate?.()||new Date()).toLocaleString('ja-JP')+'　運営アナウンス';const title=document.createElement('h3');title.textContent=a.title;const body=document.createElement('p');body.className='announcement-copy';body.textContent=a.text;el.append(date,title,body);if(isAdmin&&adminMode){const b=document.createElement('button');b.type='button';b.className='announcement-delete';b.textContent='削除';b.onclick=async()=>{if(!isAdmin||!adminMode||!confirm('このアナウンスを削除しますか？'))return;try{await deleteDoc(doc(db,'announcements',a.id));notify('アナウンスを削除しました')}catch(e){notify('削除に失敗：'+errorText(e))}};el.append(b)}list.append(el)}const rows=[...list.querySelectorAll('article[data-update-id]')];for(const e of rows){if(!e.dataset.sort){const m=e.dataset.updateId.match(/^(\d{4})(\d{2})(\d{2})/);e.dataset.sort=String(m?new Date(m[1]+'-'+m[2]+'-'+m[3]+'T00:00:00+09:00').getTime():0)}}rows.sort((a,b)=>Number(b.dataset.sort)-Number(a.dataset.sort));rows.forEach(e=>list.append(e));}
+function renderAnnouncements(){show('announcementOpen',!!(isAdmin&&adminMode));const list=$('updateNoticeList');list.querySelectorAll('[data-announcement]').forEach(e=>e.remove());for(const a of announcementRows){const el=document.createElement('article');el.dataset.announcement=a.id;el.dataset.updateId='announcement:'+a.id;el.dataset.sort=String(a.createdAt?.toMillis?.()||0);const date=document.createElement('small');date.className='muted';date.textContent=(a.createdAt?.toDate?.()||new Date()).toLocaleString('ja-JP')+'　運営アナウンス';const title=document.createElement('h3');title.textContent=a.title;const body=document.createElement('p');body.className='announcement-copy';chatLinks(body,String(a.text||''));el.append(date,title,body);if(imageUrl(a.image)){const img=document.createElement('img');img.src=a.image;img.alt='アナウンス添付画像';img.loading='lazy';img.className='announcement-image';el.append(img);}if(isAdmin&&adminMode){const b=document.createElement('button');b.type='button';b.className='announcement-delete';b.textContent='削除';b.onclick=async()=>{if(!isAdmin||!adminMode||!confirm('このアナウンスを削除しますか？'))return;try{await deleteDoc(doc(db,'announcements',a.id));notify('アナウンスを削除しました')}catch(e){notify('削除に失敗：'+errorText(e))}};el.append(b)}list.append(el)}const rows=[...list.querySelectorAll('article[data-update-id]')];for(const e of rows){if(!e.dataset.sort){const m=e.dataset.updateId.match(/^(\d{4})(\d{2})(\d{2})/);e.dataset.sort=String(m?new Date(m[1]+'-'+m[2]+'-'+m[3]+'T00:00:00+09:00').getTime():0)}}rows.sort((a,b)=>Number(b.dataset.sort)-Number(a.dataset.sort));rows.forEach(e=>list.append(e));}
 $('announcementOpen').onclick=()=>{if(isAdmin&&adminMode)$('announcementDialog').showModal()};
 $('announcementClose').onclick=()=>$('announcementDialog').close();
-$('announcementForm').onsubmit=async e=>{e.preventDefault();if(!user||!isAdmin||!adminMode)return;const title=$('announcementTitle').value.trim(),text=$('announcementText').value.trim();if(!title||!text)return;const b=$('announcementSend');b.disabled=true;try{await addDoc(collection(db,'announcements'),{title,text,createdAt:serverTimestamp()});$('announcementForm').reset();$('announcementDialog').close();notify('アナウンスを送信しました')}catch(e){notify('送信に失敗：'+errorText(e))}finally{b.disabled=false}};
+$('announcementForm').onsubmit=async e=>{e.preventDefault();if(!user||!isAdmin||!adminMode)return;const title=$('announcementTitle').value.trim(),text=$('announcementText').value.trim();if(!title||!text)return;const b=$('announcementSend');b.disabled=true;try{const f=$('announcementImage').files[0];const image=f?await uploadImage(f,'announcements/'+Date.now(),{original:true}):'';await addDoc(collection(db,'announcements'),{title,text,...(image?{image}:{}),createdAt:serverTimestamp()});$('announcementForm').reset();clearAnnouncementPreview();$('announcementDialog').close();notify('アナウンスを送信しました')}catch(e){notify('送信に失敗：'+errorText(e))}finally{b.disabled=false}};
+
+// Road statistics: calculate from this account's existing completion records.
+let roadView='ranking';
+const chartOffsets={day:0,week:0,month:0};
+const chartDefinitions=[['day','日ごとの完走回数',14],['week','週ごとの完走回数',12],['month','月ごとの完走回数',12]];
+function chartPeriodStart(date,kind){
+ const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+ if(kind==='month')d.setDate(1);
+ if(kind==='week')d.setDate(d.getDate()-(d.getDay()+6)%7);
+ return d;
+}
+function shiftChartDate(date,kind,n){
+ const d=new Date(date);
+ if(kind==='month')d.setMonth(d.getMonth()+n);else d.setDate(d.getDate()+n*(kind==='week'?7:1));
+ return d;
+}
+function chartKey(d,kind){return kind==='month'?monthKey(d):monthKey(d)+'-'+String(d.getDate()).padStart(2,'0')}
+const shortChartDate=(d,kind)=>kind==='month'?(d.getMonth()+1)+'月': (d.getMonth()+1)+'/'+d.getDate();
+function roadChartData(mine,kind,count,offset,now=new Date()){
+ const current=chartPeriodStart(now,kind),last=shiftChartDate(current,kind,-offset*count);
+ const points=Array.from({length:count},(_,i)=>shiftChartDate(last,kind,i-count+1));
+ const tallies=new Map();
+ for(const p of mine){const d=dateOf(p);if(!d.getTime())continue;const k=chartKey(chartPeriodStart(d,kind),kind);tallies.set(k,(tallies.get(k)||0)+1)}
+ return points.map(d=>({date:d,count:tallies.get(chartKey(d,kind))||0}));
+}
+function roadFinishChart(mine,kind,title,count){
+ const offset=chartOffsets[kind],values=roadChartData(mine,kind,count,offset);
+ const max=Math.max(4,...values.map(p=>p.count)),step=Math.ceil(max/4),ceiling=step*4;
+ const w=560,h=190,left=36,right=16,top=16,bottom=42,plotW=w-left-right,plotH=h-top-bottom;
+ const x=i=>left+plotW*i/(count-1),y=v=>top+plotH*(1-v/ceiling);
+ const grid=Array.from({length:5},(_,i)=>{const v=i*step;return '<line x1="'+left+'" y1="'+y(v)+'" x2="'+(w-right)+'" y2="'+y(v)+'" stroke="#344159" stroke-width="1"/><text x="'+(left-7)+'" y="'+(y(v)+4)+'" text-anchor="end" fill="#aab7ce" font-size="12">'+v+'</text>'}).join('');
+ const labelEvery=kind==='day'?3:kind==='week'?3:2;
+ const poly=values.map((v,i)=>x(i)+','+y(v.count)).join(' ');
+ const dots=values.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v.count)+'" r="3.7" fill="var(--theme-accent,#57d5f5)"><title>'+safe(chartKey(v.date,kind)+'：'+v.count+'回')+'</title></circle>'+((i===0||i===count-1||i%labelEvery===0)?'<text x="'+x(i)+'" y="'+(h-17)+'" text-anchor="middle" fill="#aab7ce" font-size="11">'+shortChartDate(v.date,kind)+'</text>':'')).join('');
+ const first=values[0].date,last=values.at(-1).date;
+ const oldest=mine.filter(p=>dateOf(p).getTime()>0).reduce((d,p)=>dateOf(p)<d?dateOf(p):d,new Date());
+ const backDisabled=chartPeriodStart(oldest,kind)>=first;
+ return '<section class="panel"><div class="road-chart-heading"><h2>'+title+'</h2><div class="road-chart-controls"><button type="button" data-chart-kind="'+kind+'" data-chart-dir="older" aria-label="前の期間" '+(backDisabled?'disabled':'')+'>‹</button><button type="button" data-chart-kind="'+kind+'" data-chart-dir="newer" aria-label="次の期間" '+(!offset?'disabled':'')+'>›</button></div></div><div class="road-chart-range">'+safe(chartKey(first,kind))+' ～ '+safe(chartKey(last,kind))+(kind==='week'?'（月曜始まり）':'')+'</div><svg class="road-chart-svg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+title+'">'+grid+'<polyline points="'+poly+'" fill="none" stroke="var(--theme-accent,#57d5f5)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>'+dots+'</svg><div class="road-chart-total">表示期間の合計：'+values.reduce((a,v)=>a+v.count,0).toLocaleString('ja-JP')+'回</div></section>';
+}
+function renderRoadStats(){
+ if(!user)return;
+ const mine=posts.filter(p=>p.uid===user.uid);
+ $('roadFinishCharts').innerHTML=chartDefinitions.map(([kind,title,count])=>roadFinishChart(mine,kind,title,count)).join('');
+ const colors=['#56b5f4','#62d3a1','#ffb25d'];
+ let start=0;const rows=categories.map((category,i)=>{const items=mine.filter(p=>p.category===category),pct=mine.length?items.length/mine.length*100:0;const from=start;start+=pct;return {category,color:colors[i],count:items.length,best:items.length?Math.max(...items.map(p=>p.moves)):null,from,to:start}});
+ const gradient=mine.length?'conic-gradient('+rows.filter(r=>r.count).map(r=>r.color+' '+r.from+'% '+r.to+'%').join(',')+')':'#344159';
+ $('roadCategoryChart').innerHTML='<div class="road-category-flex"><div class="road-donut" style="background:'+gradient+'" role="img" aria-label="編成別完走回数"><div><b>'+mine.length.toLocaleString('ja-JP')+'</b><small>完走回数</small></div></div><div class="road-category-legend">'+rows.map(r=>'<div class="road-category-row"><span class="road-category-dot" style="background:'+r.color+'"></span><b>'+safe(r.category==='その他'?'その他編成':categoryLabel(r.category))+'</b><strong>'+r.count.toLocaleString('ja-JP')+'回</strong><small>最高手数：'+(r.best===null?'—':r.best+'手')+'</small></div>').join('')+'</div></div>';
+ renderRewards();
+}
+function renderRoadView(){
+ show('roadRankingContent',roadView==='ranking');show('roadStatsContent',roadView==='stats');
+ document.querySelectorAll('[data-road-view]').forEach(b=>{const active=b.dataset.roadView===roadView;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});
+ if(roadView==='ranking')renderRanking();else renderRoadStats();
+}
+document.querySelectorAll('[data-road-view]').forEach(b=>b.onclick=()=>{roadView=b.dataset.roadView;renderRoadView()});
+$('roadFinishCharts').addEventListener('click',e=>{const b=e.target.closest('[data-chart-kind]');if(!b||b.disabled)return;const kind=b.dataset.chartKind;chartOffsets[kind]=Math.max(0,chartOffsets[kind]+(b.dataset.chartDir==='older'?1:-1));renderRoadStats()});
+$('rewardMonth').onchange=renderRewards;
+
+function renderChatPreview(){
+ if(!user||!chatReady)return;
+ $('homeChatRows').innerHTML=chatRows.slice(-3).reverse().map(m=>{
+ const p=profiles[m.uid]||{};
+ return '<article class="home-log-row"><div class="home-log-meta"><span style="color:#80c8f7">チャット</span><time>'+safe(homeLogTime(dateOf(m).getTime()))+'</time></div><div class="home-log-body"><button class="person" data-uid="'+safe(m.uid)+'" type="button" aria-label="プロフィール">'+avatar(p,m.uid)+'</button><span class="home-log-copy"><b>'+safe(p.name||'ユーザー')+'</b><span class="home-chat-text" data-chat-preview-id="'+safe(m.id)+'"></span></span></div></article>';
+ }).join('')||'<p class="muted">まだメッセージはありません。</p>';
+ for(const el of $('homeChatRows').querySelectorAll('[data-chat-preview-id]')){const m=chatRows.find(x=>x.id===el.dataset.chatPreviewId);if(m)chatLinks(el,String(m.text||''))}
+}
+let announcementPreviewUrl='';
+function clearAnnouncementPreview(){if(announcementPreviewUrl)URL.revokeObjectURL(announcementPreviewUrl);announcementPreviewUrl='';$('announcementPreview').removeAttribute('src');show('announcementPreview',false)}
+$('announcementImage').onchange=()=>{clearAnnouncementPreview();const f=$('announcementImage').files[0];if(f){announcementPreviewUrl=URL.createObjectURL(f);$('announcementPreview').src=announcementPreviewUrl;show('announcementPreview')}};
+
+// Site-wide configuration. Built-in stage indices never change. A removed stage is archived,
+// not erased, so old reports always retain the same stage identity.
+const SETTINGS_COLLECTION='siteSettings', CATALOG_ID='uxCatalog', LINKS_ID='links';
+const MAX_STAGE_ID=9999;
+const defaultLinks=Object.fromEntries([['community','communityLinks'],['tools','toolLinks']].map(([group,id])=>[group,[...$(id).querySelectorAll('a')].map((a,i)=>({id:'base-'+group+'-'+i,name:a.textContent.trim(),url:a.getAttribute('href')}))]));
+let siteCatalog={overrides:{},nextIndex:baseUxStages.length},siteLinks=defaultLinks,settingsStop=[],settingsReady={catalog:false,links:false};
+let adminSection='accounts',stageEditorId=null,stagePreviewUrl='';
+function httpUrl(value){try{const u=new URL(String(value||''));return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:''}catch{return ''}}
+function validStageImage(value){return typeof value==='string'&&(/^https:\/\//.test(value)||/^data:image\/(png|jpeg|webp);base64,/.test(value))?value:''}
+function normalizeCatalog(raw={}){
+ const overrides=raw.overrides&&typeof raw.overrides==='object'&&!Array.isArray(raw.overrides)?raw.overrides:{};
+ const stages=baseUxStages.map(x=>({...x}));let nextIndex=baseUxStages.length;
+ for(const [key,patch] of Object.entries(overrides)){
+  const i=Number(key);if(!Number.isInteger(i)||i<0||i>MAX_STAGE_ID||String(i)!==key||!patch||typeof patch!=='object')continue;
+  const prev=stages[i]||{},st={...prev,...patch};
+  if(!STAGE_RANKS.includes(st.difficulty)||typeof st.name!=='string'||typeof st.stage!=='string'||!Number.isFinite(st.points)||st.points<0||st.points>100||!validStageImage(st.img))continue;
+  stages[i]={name:st.name,stage:st.stage,img:st.img,difficulty:st.difficulty,points:st.points,kind:st.kind==='NIS'?'NIS':'NI',bonusEligible:st.bonusEligible===true,deleted:st.deleted===true};
+  nextIndex=Math.max(nextIndex,i+1);
+ }
+ if(Number.isInteger(raw.nextIndex)&&raw.nextIndex>=nextIndex&&raw.nextIndex<=MAX_STAGE_ID+1)nextIndex=raw.nextIndex;
+ const originalOrder=new Map(baseStageOrder.map((id,pos)=>[id,pos]));
+ const activeIds=Object.keys(stages).map(Number).filter(i=>stages[i]&&!stages[i].deleted).sort((a,b)=>STAGE_RANKS.indexOf(stages[a].difficulty)-STAGE_RANKS.indexOf(stages[b].difficulty)||(originalOrder.get(a)??(baseUxStages.length+a))-(originalOrder.get(b)??(baseUxStages.length+b)));
+ return {overrides,nextIndex,stages,activeIds};
+}
+function applyCatalog(raw={}){
+ const n=normalizeCatalog(raw);siteCatalog={overrides:n.overrides,nextIndex:n.nextIndex};uxStages=n.stages;uxStageOrder=n.activeIds;
+}
+function normalizeLinks(raw){if(!raw)return defaultLinks;const result={};for(const group of ['community','tools'])result[group]=Array.isArray(raw[group])?raw[group].filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&httpUrl(x.url)).map(x=>({id:x.id,name:x.name,url:httpUrl(x.url)})):defaultLinks[group];return result}
+function renderSiteLinks(){
+ for(const [group,id] of [['community','communityLinks'],['tools','toolLinks']]){
+  const target=$(id).querySelector('.related-links');target.replaceChildren();
+  for(const item of siteLinks[group]){const a=document.createElement('a');a.textContent=item.name;a.href=httpUrl(item.url);a.target='_blank';a.rel='noopener noreferrer';target.append(a)}
+  if(!siteLinks[group].length){const empty=document.createElement('p');empty.className='muted';empty.textContent='登録されているリンクはありません';target.append(empty)}
+ }
+}
+function stageRankPoints(rank){const pts=uxStageOrder.filter(i=>uxStages[i].difficulty===rank).map(i=>uxStages[i].points);if(!pts.length)return '';const min=Math.min(...pts),max=Math.max(...pts);return min===max?min+'pt':min+'〜'+max+'pt'}
+function stopSiteSettings(){
+ for(const stop of settingsStop)stop();settingsStop=[];settingsReady={catalog:false,links:false};
+ applyCatalog();siteLinks=defaultLinks;renderSiteLinks();adminSection='accounts';
+ if($('adminStageDialog').open)$('adminStageDialog').close();
+ clearStagePreview();clearAnnouncementPreview();
+ chartOffsets.day=chartOffsets.week=chartOffsets.month=0;roadView='ranking';$('rewardMonth').value='all';
+}
+async function startSiteSettings(uid){
+ const sources=[['catalog',CATALOG_ID],['links',LINKS_ID]];
+ const apply=(kind,snapshot)=>{if(user?.uid!==uid)return;if(kind==='catalog')applyCatalog(snapshot.exists()?snapshot.data():{});else{siteLinks=normalizeLinks(snapshot.exists()?snapshot.data():null);renderSiteLinks()}settingsReady[kind]=true};
+ // A rules failure must not stop the existing ranking site from loading.
+ await Promise.all(sources.map(async ([kind,id])=>{
+  try{const snap=await getDoc(doc(db,SETTINGS_COLLECTION,id));apply(kind,snap)}
+  catch(err){console.warn('Settings read failed',kind,err);settingsReady[kind]=false}
+ }));
+ if(user?.uid!==uid)return;
+ for(const [kind,id] of sources){
+  settingsStop.push(onSnapshot(doc(db,SETTINGS_COLLECTION,id),snapshot=>{
+   if(user?.uid!==uid)return;
+   apply(kind,snapshot);if(kind==='catalog'&&uxMode){uxRender();if(uxPage==='form'&&!uxEditing&&uxStageIndex>=0&&!activeStage(uxStageIndex)){$('uxStageInput').value='';uxStageIndex=-1;show('uxStageChoices',false)}}else render();
+   if(page==='admin'&&!uxMode)renderAdminSections();
+  },err=>{if(user?.uid!==uid)return;console.warn('Settings listener failed',err);settingsReady[kind]=false;renderAdminSections()}));
+ }
+}
+function canManage(kind){if(!user||!isAdmin||!adminMode){notify('運営モードで操作してください');return false}if(!settingsReady[kind]){notify('設定を読み込めません。Firestoreルールを確認してから更新してください');return false}return true}
+function renderAdminSections(){
+ if(!isAdmin||!adminMode)return;
+ for(const key of ['accounts','links','stages'])show('admin'+key[0].toUpperCase()+key.slice(1)+'Section',adminSection===key);
+ document.querySelectorAll('[data-admin-section]').forEach(b=>b.classList.toggle('active',b.dataset.adminSection===adminSection));
+ $('adminConfigStatus').textContent=adminSection==='links'&&!settingsReady.links||adminSection==='stages'&&!settingsReady.catalog?'設定を読み込めません。Firestoreルールを確認してください。':'';
+ if(adminSection==='links')renderAdminLinks();
+ if(adminSection==='stages')renderAdminStages();
+}
+document.querySelectorAll('[data-admin-section]').forEach(b=>b.onclick=()=>{adminSection=b.dataset.adminSection;renderAdminSections()});
+$('adminAnnouncement').onclick=()=>{if(isAdmin&&adminMode)$('announcementDialog').showModal()};
+function renderAdminLinks(){
+ $('adminLinkRows').innerHTML=[['community','コミュニティ'],['tools','リンク集']].map(([group,label])=>'<h3>'+label+'</h3>'+ (siteLinks[group].map(x=>'<div class="admin-config-row"><div><b>'+safe(x.name)+'</b><small>'+safe(x.url)+'</small></div><button class="danger" type="button" data-remove-link="'+safe(x.id)+'" data-link-group="'+group+'">削除</button></div>').join('')||'<p class="muted">登録なし</p>')).join('');
+}
+async function updateLinks(mutator){
+ const ref=doc(db,SETTINGS_COLLECTION,LINKS_ID);
+ await runTransaction(db,async tx=>{const snap=await tx.get(ref);const links=normalizeLinks(snap.exists()?snap.data():null);const updated=mutator({community:[...links.community],tools:[...links.tools]});tx.set(ref,updated)});
+}
+$('adminLinkForm').onsubmit=async e=>{
+ e.preventDefault();if(!canManage('links'))return;
+ const group=$('adminLinkGroup').value,name=$('adminLinkName').value.trim(),url=httpUrl($('adminLinkUrl').value.trim()),btn=e.submitter;
+ if(!name||!url||!['community','tools'].includes(group)||url.length>1000)return notify('表示名と有効なURLを入力してください');
+ if(btn.disabled)return;busy(btn,true);
+ try{const id=crypto.randomUUID();await updateLinks(links=>{if(links[group].length>=100)throw Error('登録上限は100件です');links[group].push({id,name,url});return links});$('adminLinkForm').reset();notify('リンクを追加しました')}
+ catch(err){notify('保存に失敗：'+errorText(err))}finally{busy(btn,false)}
+};
+$('adminLinkRows').onclick=async e=>{
+ const b=e.target.closest('[data-remove-link]');if(!b||b.disabled||!canManage('links')||!confirm('このリンクを削除しますか？'))return;
+ const {linkGroup,removeLink}=b.dataset;if(!['community','tools'].includes(linkGroup))return;
+ busy(b,true);try{await updateLinks(links=>{links[linkGroup]=links[linkGroup].filter(x=>x.id!==removeLink);return links});notify('リンクを削除しました')}catch(err){notify('削除に失敗：'+errorText(err))}finally{busy(b,false)}
+};
+function renderAdminStages(){
+ const q=$('adminStageSearch').value.trim().toLowerCase();
+ const archived=Object.keys(uxStages).map(Number).filter(i=>uxStages[i]?.deleted);
+ const ids=[...uxStageOrder,...archived].filter(i=>(uxStages[i].name+' '+uxStages[i].stage).toLowerCase().includes(q));
+ $('adminStageRows').innerHTML=ids.map(i=>{const st=uxStages[i];return '<div class="admin-config-row '+(st.deleted?'archived':'')+'">'+uxDifficulty(st)+'<img src="'+safe(st.img)+'" alt=""><div><b>'+safe(st.name)+'</b> '+stageKind(st)+'<small>'+safe(st.stage)+' ・ '+st.points+'pt ・ 制覇ボーナス '+(st.bonusEligible&&STAGE_RANKS.indexOf(st.difficulty)<6?'対象内':'対象外')+'</small></div><button type="button" data-edit-stage="'+i+'">編集</button><button type="button" class="'+(st.deleted?'secondary':'danger')+'" data-toggle-stage="'+i+'">'+(st.deleted?'復元':'削除')+'</button></div>'}).join('')||'<p class="muted">該当するステージはありません</p>';
+}
+$('adminStageSearch').oninput=renderAdminStages;
+function clearStagePreview(){if(stagePreviewUrl)URL.revokeObjectURL(stagePreviewUrl);stagePreviewUrl='';$('adminStagePreview').removeAttribute('src');show('adminStagePreview',false)}
+function updateBonusInput(){
+ const allowed=STAGE_RANKS.indexOf($('adminStageRank').value)<6;
+ $('adminStageBonus').disabled=!allowed;if(!allowed)$('adminStageBonus').value='no';
+}
+function openStageEditor(i=null){
+ if(!canManage('catalog'))return;
+ const st=i===null?null:uxStages[i];if(i!==null&&!st)return;
+ stageEditorId=i;clearStagePreview();$('adminStageForm').reset();$('adminStageTitle').textContent=st?'ステージを編集':'ステージを追加';
+ $('adminStageRank').value=st?.difficulty||'F';$('adminStageType').value=st?.kind||'NI';$('adminStageName').value=st?.name||'';$('adminStageCode').value=st?.stage||'';$('adminStagePoints').value=st?.points??80;$('adminStageBonus').value=st&&!st.bonusEligible?'no':'yes';updateBonusInput();
+ $('adminStageIcon').required=!st;if(st){$('adminStagePreview').src=st.img;show('adminStagePreview')}$('adminStageDialog').showModal();
+}
+$('adminStageAdd').onclick=()=>openStageEditor();
+$('adminStageClose').onclick=()=>$('adminStageDialog').close();
+$('adminStageDialog').addEventListener('close',()=>{clearStagePreview();stageEditorId=null});
+$('adminStageRank').onchange=()=>{$('adminStagePoints').value=DEFAULT_POINTS[$('adminStageRank').value];updateBonusInput()};
+$('adminStageIcon').onchange=()=>{clearStagePreview();const f=$('adminStageIcon').files[0];if(f){stagePreviewUrl=URL.createObjectURL(f);$('adminStagePreview').src=stagePreviewUrl;show('adminStagePreview')}else if(stageEditorId!==null&&uxStages[stageEditorId]){$('adminStagePreview').src=uxStages[stageEditorId].img;show('adminStagePreview')}};
+async function updateStageCatalog(mutator){
+ const ref=doc(db,SETTINGS_COLLECTION,CATALOG_ID);
+ await runTransaction(db,async tx=>{
+  const snap=await tx.get(ref),current=normalizeCatalog(snap.exists()?snap.data():{});
+  const next=mutator(current);const verified=normalizeCatalog(next);
+  tx.set(ref,{overrides:next.overrides,nextIndex:verified.nextIndex,activeIds:verified.activeIds});
+ });
+}
+$('adminStageRows').onclick=async e=>{
+ const edit=e.target.closest('[data-edit-stage]');if(edit){openStageEditor(Number(edit.dataset.editStage));return}
+ const b=e.target.closest('[data-toggle-stage]');if(!b||b.disabled||!canManage('catalog'))return;
+ const i=Number(b.dataset.toggleStage),st=uxStages[i];if(!st)return;
+ const deleting=!st.deleted;
+ if(!confirm(deleting?'対象一覧から削除しますか？ 過去の投稿は残りますが、クリア数・レート・制覇ボーナスの集計対象から外れます。':'このステージを対象一覧に復元しますか？'))return;
+ busy(b,true);
+ try{await updateStageCatalog(c=>{if(!c.stages[i])throw Error('ステージが見つかりません');return {overrides:{...c.overrides,[i]:{...c.overrides[i],deleted:deleting}},nextIndex:c.nextIndex}});notify(deleting?'対象一覧から削除しました':'復元しました')}
+ catch(err){notify('保存に失敗：'+errorText(err))}finally{busy(b,false)}
+};
+$('adminStageForm').onsubmit=async e=>{
+ e.preventDefault();if(!canManage('catalog'))return;
+ const id=stageEditorId,rank=$('adminStageRank').value,kind=$('adminStageType').value,name=$('adminStageName').value.trim(),stage=$('adminStageCode').value.trim(),points=Number($('adminStagePoints').value),bonusEligible=$('adminStageBonus').value==='yes'&&STAGE_RANKS.indexOf(rank)<6;
+ const file=$('adminStageIcon').files[0],b=$('adminStageSave');
+ if(b.disabled||!name||!stage||!STAGE_RANKS.includes(rank)||!['NI','NIS'].includes(kind)||$('adminStagePoints').value===''||!Number.isFinite(points)||points<0||points>100||(!file&&id===null))return notify('入力内容を確認してください');
+ if(id!==null&&uxPosts.some(p=>p.stageIndex===id)&&!confirm('このステージの変更は既存の投稿・レートの表示にも反映されます。保存しますか？'))return;
+ busy(b,true);
+ try{
+  const image=file?await uploadImage(file,'stage-icons/'+Date.now(),{original:true}):null;
+  if(!canManage('catalog'))return;
+  await updateStageCatalog(c=>{
+   const i=id===null?c.nextIndex:id;
+   if(i>MAX_STAGE_ID)throw Error('ステージ登録上限に達しました');
+   if(id!==null&&!c.stages[i])throw Error('ステージが見つかりません');
+   const old=c.stages[i];const conflict=Object.keys(c.stages).some(k=>Number(k)!==i&&!c.stages[k].deleted&&c.stages[k].name===name&&c.stages[k].stage===stage&&c.stages[k].kind===kind);
+   if(conflict)throw Error('同じステージ・クリア種別が登録済みです');
+   const patch={...c.overrides[i],name,stage,difficulty:rank,kind,points,bonusEligible,deleted:old?.deleted||false,...(image?{img:image}:{})};
+   return {overrides:{...c.overrides,[i]:patch},nextIndex:id===null?i+1:c.nextIndex};
+  });
+  $('adminStageDialog').close();notify('ステージを保存しました');
+ }catch(err){notify('保存に失敗：'+errorText(err))}finally{busy(b,false)}
+};
