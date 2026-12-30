@@ -1,0 +1,404 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>ポケとる Tier表メーカー</title><style>:root{color-scheme:dark;--bg:#0e1627;--panel:#192338;--surface:#141e31;--line:#35445e;--text:#f1f3ff;--muted:#a8b4cd;--accent:#5cd7f2;--gradient:linear-gradient(120deg,#a13d8b,#3064db);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:15px}button,input,select,textarea{font:inherit}button,select{cursor:pointer}button{color:var(--text);border:1px solid var(--line);background:#202e45;border-radius:9px;padding:9px 13px;font-weight:700}button:hover{filter:brightness(1.13)}button:disabled{opacity:.42;cursor:not-allowed}input,textarea,select{width:100%;color:var(--text);background:#121b2c;border:1px solid #42516c;border-radius:9px;padding:12px;outline:none}input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input::placeholder,textarea::placeholder{color:#8794af}textarea{resize:vertical;min-height:85px}label{display:block;color:#c3cce1;font-size:13px;font-weight:650;margin-bottom:7px}h1,h2,p{margin:0}h1{font-size:clamp(21px,4.5vw,28px);letter-spacing:.02em;font-weight:850}h2{font-size:17px;letter-spacing:.01em}.header{position:sticky;top:0;z-index:3;background:#10192aee;backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}.head-inner{max-width:1000px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px}.brand{display:flex;align-items:center;gap:10px}.brand-mark{display:grid;gap:3px;width:25px;flex-shrink:0}.brand-mark i{height:5px;border-radius:2px}.brand-mark i:nth-child(1){background:#ad4050;width:100%}.brand-mark i:nth-child(2){background:#d1a54c;width:81%}.brand-mark i:nth-child(3){background:#4bb8a0;width:62%}.head-inner button{font-size:12px;white-space:nowrap;background:#18253a;border:1px solid #435471;padding:9px 10px}.main{max-width:1000px;margin:auto;padding:18px 16px 46px;display:grid;gap:15px}.panel{background:var(--panel);border:1px solid #303e56;border-radius:14px;padding:17px}.top-panel{display:grid;gap:17px}.search-area{position:relative}.search-input-wrap{position:relative}.search-input-wrap input{padding-left:38px;padding-right:34px}.search-symbol{position:absolute;top:14px;left:13px;width:15px;height:15px;border:2px solid #a6b6d0;border-radius:50%;pointer-events:none}.search-symbol:after{content:"";position:absolute;bottom:-4px;right:-4px;transform:rotate(45deg);width:7px;height:2px;background:#a6b6d0}.clear-search{position:absolute;right:6px;top:5px;background:none;border:0;padding:8px 10px;color:#afbddd}.subtle{font-size:12px;color:var(--muted);line-height:1.55}.results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px;max-height:310px;overflow:auto}.results:empty{display:none}.result{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;padding:7px;background:#142036;font-size:12px}.result img{width:43px;height:43px;object-fit:contain;flex:none}.result span{min-width:0;overflow-wrap:anywhere;flex:1}.result b{font-size:16px;color:#6ad8f2;flex:none}.result.added b{font-size:10px;color:#b9cd9a}.result.added{border-color:#557045}.pool-title,.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.pool{min-height:88px;display:flex;align-items:flex-start;gap:7px;flex-wrap:wrap;background:#121b2c;border:1px dashed #43516a;border-radius:10px;margin-top:12px;padding:10px}.empty{display:flex;align-items:center;justify-content:center;color:#899bb8;min-height:76px;width:100%;font-size:13px;text-align:center}.mon{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;width:72px;min-height:70px;border:1px solid transparent;background:transparent;border-radius:8px;padding:5px;gap:3px;position:relative;cursor:pointer;flex:0 0 auto}.mon:hover,.mon:focus-visible{border-color:#77c4f1;background:#283650}.mon img{display:block;width:57px;height:57px;object-fit:contain;border-radius:5px}.mon .note{max-width:100%;font-size:10px;line-height:1.25;color:#e7ecf8;overflow-wrap:anywhere;text-align:center;white-space:pre-wrap}.mon .mini-name{font-size:10px;color:#a6b4d2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mon.has-note:after{content:"";width:6px;height:6px;border-radius:50%;background:#90ddee;position:absolute;right:4px;top:4px}.tier-panel{padding:17px}.rank-controls{display:flex;gap:8px;align-items:center;margin:12px 0}.rank-controls select{flex:1;max-width:250px;padding:9px 10px}.rank-controls button{white-space:nowrap}.tier-board{border:1px solid #36435b;border-radius:11px;overflow:hidden;background:#101829}.tier-row{display:grid;grid-template-columns:85px minmax(0,1fr);border-bottom:2px solid #101829;min-height:98px}.tier-row:last-child{border-bottom:0}.rank-box{background:var(--rank);color:var(--rank-label,#fff);font-size:26px;font-weight:900;line-height:1;display:flex;align-items:center;justify-content:center;position:relative;padding:12px 2px}.rank-delete{position:absolute;right:3px;top:4px;border:0;padding:3px 6px;background:rgba(0,0,0,.2);color:#fff;font-size:12px;border-radius:5px}.row-items{padding:10px;display:flex;gap:4px;flex-wrap:wrap;align-content:flex-start;min-width:0;background:#202b3f}.row-items .empty{min-height:76px;font-size:12px;color:#7788a6;justify-content:flex-start;padding:0 7px}.no-ranks{padding:24px;text-align:center;color:var(--muted)}.action-bar{display:grid;gap:7px}.primary{border:1px solid transparent;background:linear-gradient(#233353,#233353) padding-box,linear-gradient(110deg,#6ed8f5,#3768f0) border-box;font-size:16px;padding:14px 12px;color:#f6f8ff;font-weight:800;min-height:48px}.primary:hover{background:#2e4776}.status{font-size:13px;color:#a0dbed;line-height:1.5;min-height:1.4em}.status.error{color:#ffc0a9}.dialog{width:min(94vw,450px);background:#182237;color:var(--text);border:1px solid #465673;border-radius:17px;padding:18px;max-height:85dvh;overflow:auto}.dialog::backdrop{background:#070d18b8}.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.dialog-head .identity{display:flex;gap:10px;align-items:center;min-width:0}.dialog-head img{width:52px;height:52px;object-fit:contain}.dialog-head h2{overflow-wrap:anywhere}.dialog-head button{padding:6px 10px;background:#111a2c}.destination-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:10px 0 16px}.destination-grid button{padding:10px 4px;background:var(--rank,#29374e);color:var(--rank-label,#fff);border:2px solid transparent}.destination-grid button[aria-pressed=true]{outline:2px solid #b0e9ff;outline-offset:1px;border-color:#fff}.destination-grid .unassigned{grid-column:span 2;font-size:13px}.memo-count{text-align:right;color:#9aa9c1;font-size:11px;margin:4px 0 12px}.dialog-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px}.danger{background:#3e2432;color:#ffd0d0;border-color:#854758}.output{display:none;max-width:1000px;margin:auto;padding:20px 16px 40px}.output.show{display:grid;gap:16px}.output-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.output figure{padding:10px;margin:0;background:#192338;border:1px solid var(--line);border-radius:12px}.output img{width:100%;height:auto;display:block;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default;border-radius:5px}.download{display:block;text-align:center;text-decoration:none;color:var(--text);border:1px solid #4fbdda;border-radius:10px;font-weight:750;padding:12px;background:#203451}.hidden,[hidden]{display:none!important}@media(min-width:700px){.results{grid-template-columns:repeat(4,minmax(0,1fr))}.main{padding:22px 24px 52px}.tier-row{grid-template-columns:100px minmax(0,1fr);min-height:113px}.rank-box{font-size:30px}.mon{width:82px}.mon img{width:66px;height:66px}.pool,.row-items{gap:7px}.head-inner{padding:15px 24px}}@media(max-width:360px){.head-inner{padding:12px 10px}.main{padding:12px 9px}.panel{padding:12px}.tier-row{grid-template-columns:61px minmax(0,1fr)}.mon{width:62px}.mon img{width:51px;height:51px}.result img{width:33px;height:33px}.rank-box{font-size:22px}}
+
+.result-details{display:flex;flex-direction:column;gap:3px}.result-count{color:#a8c4ed;font-size:10px;font-weight:500}
+.main-actions{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:9px;align-items:stretch}
+.current-location{font-size:12px;color:var(--muted);margin:-5px 0 15px 62px}
+.order-section{padding:12px;background:#121b2c;border:1px solid #34425c;border-radius:10px;margin:0 0 16px}
+.order-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:7px}
+.order-grid button{font-size:12px;padding:10px 4px;min-height:42px}
+.dialog-actions{grid-template-columns:1fr 1.7fr}
+.dialog-actions .primary{grid-column:1/-1}
+.dialog-actions #removeMonBtn:only-child{grid-column:1/-1}
+.confirm-copy{margin:12px 0 18px;line-height:1.6;color:var(--muted)}.confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}.confirm-actions button{min-height:46px}
+.confirm-dialog{max-width:400px}.confirm-actions .danger{font-size:14px;font-weight:800;background:#542d3e;border-color:#ae6579}
+
+.tier-embedded .brand{display:none}.tier-embedded .head-inner{justify-content:flex-end;padding-top:8px;padding-bottom:8px}
+.tier-embedded .header{position:sticky;top:0}
+#tierDataStatus{max-width:1000px;margin:18px auto;padding:16px;color:var(--muted)}
+</style></head><body><header class="header"><div class="head-inner"><div class="brand"><div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div><h1>Tier表メーカー</h1></div><button type="button" id="importBtn">画像を読み込む</button><input type="file" id="importFile" accept="image/*" hidden></div></header>
+<p id="tierDataStatus" role="status">ポケモンデータを読み込み中…</p><main class="main" id="editor" hidden>
+ <section class="panel top-panel">
+  <div><label for="tierTitle">Tier表のタイトル</label><input id="tierTitle" maxlength="80" value="ポケとる Tier表" placeholder="タイトルを入力"></div>
+  <div class="search-area"><label for="monSearch">ポケモンを検索</label><div class="search-input-wrap"><span class="search-symbol"></span><input id="monSearch" autocomplete="off" placeholder="例：ピカチュウ、れっくうざ"><button type="button" class="clear-search" id="clearSearch" aria-label="検索をクリア" hidden>×</button></div><div class="results" id="results"></div><p class="subtle" id="searchFeedback" style="margin-top:7px">ひらがな・カタカナで検索</p></div>
+ </section>
+ <section class="panel"><div class="pool-title"><h2>追加したポケモン</h2><span class="count" id="poolCount">未分類 0匹</span></div><div class="pool" id="pool"></div></section>
+ <section class="panel tier-panel"><div class="section-head"><h2>Tier表</h2><span class="count" id="tierCount">0匹を配置</span></div><div class="rank-controls"><select aria-label="追加する難易度" id="rankSelect"></select><button id="addRank" type="button">＋ 難易度追加</button></div><div class="tier-board" id="tierBoard"></div></section>
+ <div class="action-bar"><div class="main-actions"><button id="resetBtn" class="danger" type="button">リセット</button><button id="finishBtn" class="primary" type="button">完成</button></div><p class="subtle" id="finishNote" style="text-align:center"></p><p role="status" id="status" class="status"></p></div>
+</main>
+<section id="output" class="output" aria-label="完成画像"><div class="output-head"><div><h2>完成したTier表</h2><p class="subtle" style="margin-top:5px">画像を長押しして保存できます。</p></div><button type="button" id="backBtn">← 編集に戻る</button></div><figure><img id="generatedImg" alt="完成したTier表画像"></figure><a id="downloadBtn" class="download" download="pokeroad-tier.png">PNGを保存</a><p class="subtle">このPNGには編集情報が含まれています。再編集する場合は、上の「画像を読み込む」で元のPNGを選択してください。スクリーンショットや加工・圧縮された画像は復元できない場合があります。</p><p role="status" class="status" id="outputStatus"></p></section>
+<dialog class="dialog" id="monDialog"><div class="dialog-head"><div class="identity"><img id="dialogIcon" alt=""><h2 id="dialogName"></h2></div><button id="closeDialog" type="button" aria-label="閉じる">×</button></div><p class="current-location" id="currentLocation"></p><label>移動先</label><div class="destination-grid" id="destinations" role="group" aria-label="移動先の難易度"></div><section class="order-section" id="orderSection" hidden><label>並び順を変更</label><div class="order-grid"><button type="button" id="moveLeft">← 一つ左に移動</button><button type="button" id="moveRight">一つ右に移動 →</button><button type="button" id="moveFirst">⇤ 一番左に移動</button><button type="button" id="moveLast">一番右に移動 ⇥</button></div><p class="subtle" id="orderHint"></p></section><label for="memoInput">メモ書き</label><textarea id="memoInput" maxlength="40" placeholder="例：高火力、メガ枠向け"></textarea><div class="memo-count" id="memoCount">0 / 40</div><div class="dialog-actions"><button type="button" class="danger" id="removeMonBtn">削除</button><button type="button" id="returnMonBtn">追加欄に戻す</button><button type="button" class="primary" id="saveMonBtn">移動・保存</button></div></dialog>
+
+<dialog class="dialog confirm-dialog" id="actionConfirm" aria-labelledby="confirmTitle" aria-describedby="confirmCopy"><h2 id="confirmTitle"></h2><p class="confirm-copy" id="confirmCopy"></p><div class="confirm-actions"><button type="button" id="confirmCancel" autofocus>キャンセル</button><button type="button" id="confirmAccept" class="danger"></button></div></dialog>
+<script type="module">
+if(window.parent!==window)document.documentElement.classList.add('tier-embedded');
+try {
+ const {uxData}=await import('./ux-data.js?v=20261203-uxrate');
+ if(!Array.isArray(uxData?.mons)||!uxData.mons.length)throw Error('ポケモンデータが見つかりません。');
+const RANKS=['SS','S+','S','A+','A','B+','B','C','D','E','F'];
+const DEFAULT_RANKS=['S','A','B','C','D'];
+const COLORS={SS:'#711b34','S+':'#8f2634',S:'#a43a36','A+':'#ad502f',A:'#b8752b','B+':'#af9030',B:'#8e9a39',C:'#358b5c',D:'#287a94',E:'#4c58a4',F:'#793d96'};
+const LABEL_COLOR={'B+':'#151a22',B:'#151a22',A:'#111b25'};
+const IMAGE_FONT='"Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif';
+const FORMAT='pokeroad-tier' ,VERSION=2,MAX_MEMO=40,MAX_TITLE=80,MAX_PAYLOAD=500000,MAX_ITEMS=1000;
+const PNG_SIGNATURE=Uint8Array.of(137,80,78,71,13,10,26,10);
+const MAGIC=new TextEncoder().encode('PKTIER1!');
+const PNG_KEY='PokeroadTier-v1';
+const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+const normalizeSearchText=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).trim();
+const freshState=()=>({format:FORMAT,version:VERSION,title:'ポケとる Tier表',ranks:[...DEFAULT_RANKS],items:[]});
+const orderedRanks=arr=>RANKS.filter(r=>arr.includes(r));
+const textLimit=(s,max)=>Array.from(String(s??'')).slice(0,max).join('');
+function searchMons(mons,query){
+ const q=normalizeSearchText(query);
+ return q?mons.map((m,i)=>({m,i})).filter(({m})=>normalizeSearchText(m.name).includes(q)).slice(0,15):[];
+}
+function validateState(value,mons){
+ if(!value||value.format!==FORMAT||![1,VERSION].includes(value.version)||typeof value.title!=='string'||Array.from(value.title).length>MAX_TITLE||!Array.isArray(value.ranks)||!Array.isArray(value.items)||value.items.length>MAX_ITEMS)throw Error('Tier表のデータ形式に対応していません。');
+ if(value.ranks.some(r=>!RANKS.includes(r))||new Set(value.ranks).size!==value.ranks.length)throw Error('難易度データが正しくありません。');
+ const ranks=orderedRanks(value.ranks),names=new Set(mons.map(m=>m.name)),seen=new Set();
+ const items=value.items.map((v,index)=>{
+  const id=value.version===1?index+1:v?.id;
+  if(!v||!names.has(v.name)||!Number.isSafeInteger(id)||id<1||id>=Number.MAX_SAFE_INTEGER||seen.has(id)||!(v.rank===null||ranks.includes(v.rank))||typeof v.memo!=='string'||Array.from(v.memo).length>MAX_MEMO)throw Error('ポケモンのデータを復元できません。');
+  seen.add(id);return {id,name:v.name,rank:v.rank,memo:v.memo};
+ });
+ return {format:FORMAT,version:VERSION,title:value.title,ranks,items};
+}
+function removeRank(state,rank){
+ state.ranks=state.ranks.filter(r=>r!==rank);
+ state.items.forEach(m=>{if(m.rank===rank)m.rank=null});
+}
+function addRank(state,rank){if(RANKS.includes(rank))state.ranks=orderedRanks([...state.ranks,rank])}
+function addMon(state,name){
+ if(state.items.length>=MAX_ITEMS)throw Error('追加できるポケモンは'+MAX_ITEMS+'匹までです。');
+ const used=new Set(state.items.map(m=>m.id));let id=1;while(used.has(id))id++;
+ const mon={id,name,rank:null,memo:''};state.items.push(mon);return mon;
+}
+function editMon(state,id,rank,memo){
+ const i=state.items.findIndex(m=>m.id===id);if(i<0)throw Error('ポケモンが見つかりません。');
+ if(rank!==null&&!state.ranks.includes(rank))throw Error('難易度が見つかりません。');
+ const m=state.items[i],changed=m.rank!==rank; m.rank=rank;m.memo=textLimit(memo,MAX_MEMO);
+ if(changed){state.items.splice(i,1);state.items.push(m)}
+}
+function removeMon(state,id){state.items=state.items.filter(m=>m.id!==id)}
+function rankPosition(state,id){
+ const item=state.items.find(m=>m.id===id);if(!item||item.rank===null)return null;
+ const row=state.items.filter(m=>m.rank===item.rank);
+ return {index:row.findIndex(m=>m.id===id),length:row.length,rank:item.rank};
+}
+function moveMon(state,id,direction){
+ const position=rankPosition(state,id);if(!position)return false;
+ const indexes=[];state.items.forEach((m,i)=>{if(m.rank===position.rank)indexes.push(i)});
+ const {index,length}=position;
+ const to=({left:Math.max(0,index-1),right:Math.min(length-1,index+1),first:0,last:length-1})[direction];
+ if(to===undefined||to===index)return false;
+ const row=indexes.map(i=>state.items[i]);const [item]=row.splice(index,1);row.splice(to,0,item);
+ indexes.forEach((i,n)=>{state.items[i]=row[n]});return true;
+}
+function crc32(bytes){
+ let c=0xffffffff;
+ for(const b of bytes){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0)}
+ return (c^0xffffffff)>>>0;
+}
+function concatBytes(...arrays){const out=new Uint8Array(arrays.reduce((s,a)=>s+a.length,0));let off=0;for(const a of arrays){out.set(a,off);off+=a.length}return out}
+function u32(n){const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n);return b}
+const getU32=(a,o)=>new DataView(a.buffer,a.byteOffset,a.byteLength).getUint32(o);
+const sameBytes=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+function bytesToBase64(a){let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
+function base64ToBytes(s){const v=atob(s);return Uint8Array.from(v,c=>c.charCodeAt(0))}
+function createPngChunk(type,data){const bytes=concatBytes(encoder.encode(type),data);return concatBytes(u32(data.length),bytes,u32(crc32(bytes)))}
+function pngChunks(bytes){
+ if(bytes.length<20||!sameBytes(bytes.subarray(0,8),PNG_SIGNATURE))throw Error('PNG形式ではありません。');
+ const found=[];let pos=8;
+ while(pos+12<=bytes.length){
+  const start=pos,length=getU32(bytes,start),end=start+12+length;
+  if(end>bytes.length)throw Error('PNGデータが壊れています。');
+  const type=String.fromCharCode(...bytes.subarray(pos+4,pos+8)),data=bytes.subarray(pos+8,pos+8+length);
+  found.push({type,data,pos,end,valid:()=>crc32(bytes.subarray(start+4,start+8+length))===getU32(bytes,start+8+length)});
+  if(type==='IEND')return found;
+  pos=end;
+ }
+ throw Error('PNGデータが壊れています。');
+}
+function encodePayload(state){const payload=encoder.encode(JSON.stringify(state));if(payload.length>MAX_PAYLOAD)throw Error('編集情報が大きすぎます。');return payload}
+function addPngState(bytes,state){
+ const payload=encodePayload(state),chunk=createPngChunk('tEXt',encoder.encode(PNG_KEY+'\0'+bytesToBase64(payload)));
+ const end=pngChunks(bytes).find(c=>c.type==='IEND');
+ return concatBytes(bytes.subarray(0,end.pos),chunk,bytes.subarray(end.pos));
+}
+function readPngState(bytes,mons){
+ for(const c of pngChunks(bytes)){
+  if(c.type!=='tEXt'||c.data.length>MAX_PAYLOAD*2)continue;
+  const zero=c.data.indexOf(0);if(zero<0||zero>79)continue;
+  if(String.fromCharCode(...c.data.subarray(0,zero))!==PNG_KEY)continue;
+  if(!c.valid())throw Error('画像の編集情報が壊れています。');
+  const payload=base64ToBytes(new TextDecoder('ascii').decode(c.data.subarray(zero+1)));
+  if(payload.length>MAX_PAYLOAD)throw Error('編集情報が大きすぎます。');
+  return validateState(JSON.parse(decoder.decode(payload)),mons);
+ }
+ return null;
+}
+// Back-up in the least-significant blue bits. Preserves editability in lossless PNG copies
+// even when file metadata is removed. Deliberately not advertised for screenshots/JPEGs.
+function writePixelState(imageData,state){
+ const payload=encodePayload(state),packet=concatBytes(MAGIC,u32(payload.length),u32(crc32(payload)),payload),pixels=imageData.data;
+ if(packet.length*8>pixels.length/4)throw Error('編集情報を保存するための画像サイズが不足しています。');
+ for(let bit=0;bit<packet.length*8;bit++){const p=bit*4+2;pixels[p]=(pixels[p]&254)|((packet[bit>>3]>>(7-(bit&7)))&1)}
+ return imageData;
+}
+function readPixelState(imageData,mons){
+ const pixels=imageData.data,capacity=Math.floor(pixels.length/32),headLen=MAGIC.length+8;
+ if(capacity<headLen)return null;
+ const read=(start,len)=>{const out=new Uint8Array(len);for(let i=0;i<len*8;i++){const bit=start*8+i;out[i>>3]|=(pixels[bit*4+2]&1)<<(7-(i&7))}return out};
+ const h=read(0,headLen);if(!sameBytes(h.subarray(0,MAGIC.length),MAGIC))return null;
+ const len=getU32(h,MAGIC.length),crc=getU32(h,MAGIC.length+4);
+ if(len>MAX_PAYLOAD||len>capacity-headLen)return null;
+ const payload=read(headLen,len);if(crc32(payload)!==crc)return null;
+ return validateState(JSON.parse(decoder.decode(payload)),mons);
+}
+function wrapText(ctx,text,width){
+ const lines=[];
+ for(const paragraph of String(text).split(/\r?\n/)){
+  let line='';
+  for(const char of Array.from(paragraph)){
+   if(line&&ctx.measureText(line+char).width>width){lines.push(line);line=char}
+   else line+=char;
+  }
+  lines.push(line);
+ }
+ return lines;
+}
+function planTierImage(ctx,state){
+ const w=1400,margin=36,labelW=126,pad=16,cols=10,cellW=(w-2*margin-labelW-2*pad)/cols,icon=88;
+ ctx.font='800 44px '+IMAGE_FONT;
+ const title=wrapText(ctx,state.title.trim()||'ポケとる Tier表',w-2*margin-20),header=50+title.length*56;
+ ctx.font='600 18px '+IMAGE_FONT;
+ const rows=state.ranks.map(rank=>{
+  const items=state.items.filter(m=>m.rank===rank).map(m=>({...m,lines:m.memo?wrapText(ctx,m.memo,cellW-8):[]}));
+  const blocks=[];for(let i=0;i<items.length;i+=cols){const group=items.slice(i,i+cols);blocks.push({items:group,height:icon+20+Math.max(0,...group.map(m=>m.lines.length))*23+12})}
+  if(!blocks.length)blocks.push({items:[],height:122});
+  const height=blocks.reduce((sum,b)=>sum+b.height,0)+2*pad;
+  return {rank,blocks,height};
+ });
+ return {w,margin,labelW,pad,cols,cellW,icon,title,header,rows,h:header+rows.reduce((sum,r)=>sum+r.height+8,0)+margin};
+}
+function drawTierImage(canvas,state,monsByName,loaded){
+ let ctx=canvas.getContext('2d'),p=planTierImage(ctx,state);
+ const scale=Math.min(1,8192/p.w,8192/p.h,Math.sqrt(12000000/(p.w*p.h)));
+ canvas.width=Math.max(1,Math.floor(p.w*scale));canvas.height=Math.max(1,Math.floor(p.h*scale));
+ ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.fillStyle='#121a2a';ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.save();ctx.scale(scale,scale);ctx.textBaseline='middle';ctx.textAlign='center';
+ ctx.font='800 44px '+IMAGE_FONT;ctx.fillStyle='#f5f7ff';p.title.forEach((t,i)=>ctx.fillText(t,p.w/2,40+i*56));
+ let y=p.header;
+ for(const r of p.rows){
+  ctx.fillStyle='#202d42';ctx.fillRect(p.margin,y,p.w-2*p.margin,r.height);
+  ctx.fillStyle=COLORS[r.rank];ctx.fillRect(p.margin,y,p.labelW,r.height);
+  ctx.fillStyle=LABEL_COLOR[r.rank]||'#fff';ctx.font='900 42px '+IMAGE_FONT;ctx.fillText(r.rank,p.margin+p.labelW/2,y+r.height/2);
+  let by=y+p.pad;
+  for(const block of r.blocks){
+   block.items.forEach((m,i)=>{
+    const x=p.margin+p.labelW+p.pad+i*p.cellW+p.cellW/2,im=loaded.get(m.name);
+    if(im){const f=Math.min(p.icon/im.width,p.icon/im.height);ctx.drawImage(im,x-im.width*f/2,by+(p.icon-im.height*f)/2,im.width*f,im.height*f)}
+    else {ctx.fillStyle='#53617a';ctx.fillRect(x-p.icon/2,by,p.icon,p.icon);ctx.fillStyle='#fff';ctx.font='700 18px '+IMAGE_FONT;ctx.fillText(monsByName.get(m.name)?.name.slice(0,5)||'?',x,by+p.icon/2)}
+    ctx.fillStyle='#f0f2fa';ctx.font='600 18px '+IMAGE_FONT;m.lines.forEach((line,n)=>ctx.fillText(line,x,by+p.icon+17+n*23));
+   });
+   by+=block.height;
+  }
+  y+=r.height+8;
+ }
+ ctx.restore();
+ // A PNG chunk is the primary format; pixel backup survives lossless file re-encoding.
+ const data=ctx.getImageData(0,0,canvas.width,canvas.height);if((encodePayload(state).length+MAGIC.length+8)*8<=data.data.length/4){writePixelState(data,state);ctx.putImageData(data,0,0)}
+ return p;
+}
+
+const mons=uxData.mons,monsByName=new Map(mons.map(m=>[m.name,m]));
+let state=freshState(),editingId=null,draftRank=null,generatedUrl=null,generating=false,importing=false;
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function message(text,error=false){const node=$('editor').hidden?$('outputStatus'):$('status');node.textContent=text;node.classList.toggle('error',error)}
+function makeMon(item,showName=false){
+ const m=monsByName.get(item.name),b=el('button','mon'+(item.memo?' has-note':''));b.type='button';b.title=m.name+(item.memo?'：'+item.memo:'');b.setAttribute('aria-label',m.name+'、移動・メモ編集');
+ const img=el('img');img.src=m.img;img.alt=m.name;b.append(img);
+ if(showName)b.append(el('span','mini-name',m.name));
+ if(item.memo)b.append(el('span','note',item.memo));
+ b.onclick=()=>openMon(item.id);return b;
+}
+function renderSearch(){
+ const query=$('monSearch').value,results=$('results'),hits=searchMons(mons,query),counts=new Map();
+ state.items.forEach(item=>counts.set(item.name,(counts.get(item.name)||0)+1));results.replaceChildren();
+ $('clearSearch').hidden=!query; $('searchFeedback').textContent=normalizeSearchText(query)?(hits.length?'検索結果をタップするたびに1匹追加':'該当するポケモンがいません'):'ひらがな・カタカナで検索';
+ for(const {m} of hits){
+  const count=counts.get(m.name)||0,b=el('button','result');b.type='button';b.setAttribute('aria-label',m.name+'を追加（現在'+count+'匹）');
+  const img=el('img');img.src=m.img;img.alt='';const details=el('span','result-details');details.append(el('span','result-name',m.name));
+  if(count)details.append(el('small','result-count','追加済 '+count+'匹'));
+  b.append(img,details,el('b','','＋'));
+  b.onclick=()=>{try{addMon(state,m.name);renderBoard();renderSearch();message(m.name+'を追加しました。')}catch(err){message(err.message,true)}};results.append(b);
+ }
+}
+function renderRankSelect(){
+ const select=$('rankSelect'),prior=select.value,available=RANKS.filter(r=>!state.ranks.includes(r));select.replaceChildren();
+ for(const r of available){const o=el('option','',r);o.value=r;select.append(o)}
+ if(available.includes(prior))select.value=prior;
+ if(!available.length){const o=el('option','','すべて追加済み');o.value='';select.append(o)}
+ select.disabled=!available.length;$('addRank').disabled=!available.length;
+}
+function renderBoard(){
+ const pool=$('pool'),board=$('tierBoard'),unassigned=state.items.filter(m=>m.rank===null),assigned=state.items.length-unassigned.length;
+ pool.replaceChildren();board.replaceChildren();
+ $('poolCount').textContent='未分類 '+unassigned.length+'匹';$('tierCount').textContent=assigned+'匹を配置';
+ if(!unassigned.length)pool.append(el('span','empty','検索して追加したポケモンがここに表示されます'));
+ else unassigned.forEach(m=>pool.append(makeMon(m,true)));
+ for(const rank of state.ranks){
+  const row=el('div','tier-row'),label=el('div','rank-box',rank);
+  label.style.setProperty('--rank',COLORS[rank]);if(LABEL_COLOR[rank])label.style.setProperty('--rank-label',LABEL_COLOR[rank]);
+  const remove=el('button','rank-delete','×');remove.type='button';remove.setAttribute('aria-label',rank+'を削除');remove.onclick=()=>{const n=state.items.filter(m=>m.rank===rank).length;removeRank(state,rank);renderBoard();message(rank+'を削除しました。'+(n?n+'匹を追加欄に戻しました。':''))};
+  label.append(remove);
+  const content=el('div','row-items'),group=state.items.filter(m=>m.rank===rank);
+  if(!group.length)content.append(el('span','empty','未配置'));
+  else group.forEach(m=>content.append(makeMon(m)));
+  row.append(label,content);board.append(row);
+ }
+ if(!state.ranks.length)board.append(el('p','no-ranks','難易度を追加してください。'));
+ renderRankSelect();
+ $('finishNote').textContent=unassigned.length?'未分類の'+unassigned.length+'匹は完成画像には表示されません（再編集時は復元できます）。':'';
+ $('finishBtn').disabled=!state.ranks.length||generating;
+}
+function renderAll(){ $('tierTitle').value=state.title;renderSearch();renderBoard() }
+function openMon(id){
+ const item=state.items.find(m=>m.id===id);if(!item)return;
+ editingId=id;draftRank=item.rank;$('dialogName').textContent=item.name;$('dialogIcon').src=monsByName.get(item.name).img;$('memoInput').value=item.memo;updateMemoCount();renderDestinations();renderOrderControls();
+ $('monDialog').showModal();
+}
+function renderDestinations(){
+ const d=$('destinations');d.replaceChildren();
+ for(const rank of state.ranks){
+  const b=el('button','',rank);b.type='button';b.style.setProperty('--rank',COLORS[rank]);if(LABEL_COLOR[rank])b.style.setProperty('--rank-label',LABEL_COLOR[rank]);
+  b.setAttribute('aria-pressed',String(draftRank===rank));b.onclick=()=>{draftRank=rank;renderDestinations();renderOrderControls()};d.append(b);
+ }
+ if(!state.ranks.length)d.append(el('span','subtle','難易度を追加してください。'));
+}
+function renderOrderControls(){
+ const pos=rankPosition(state,editingId);
+ $('orderSection').hidden=!pos;$('returnMonBtn').hidden=!pos;
+ $('currentLocation').textContent=pos?pos.rank+'ランク · '+(pos.index+1)+' / '+pos.length+'番目':'追加欄（未分類）';
+ if(!pos)return;
+ const pending=draftRank!==pos.rank;
+ $('orderHint').textContent=pending?'移動・保存後、新しいランクで並び替えできます。':'タップすると同じランク内ですぐに移動します。';
+ for(const [direction,id] of Object.entries({left:'moveLeft',right:'moveRight',first:'moveFirst',last:'moveLast'})){
+  $(id).disabled=pending||((direction==='left'||direction==='first')?pos.index===0:pos.index===pos.length-1);
+ }
+}
+function updateMemoCount(){$('memoCount').textContent=Array.from($('memoInput').value).length+' / '+MAX_MEMO}
+function closeDialog(){$('monDialog').close();editingId=null;draftRank=null}
+function loadImage(src){return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('画像を読み込めませんでした。'));image.src=src})}
+function canvasBlob(canvas){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('画像の生成に失敗しました。')),'image/png'))}
+function blobDataUrl(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('画像を読み込めませんでした。'));r.readAsDataURL(blob)})}
+function confirmAction({title,detail,acceptLabel,destructive=false}){
+ const dialog=$('actionConfirm'),accept=$('confirmAccept'),cancel=$('confirmCancel');
+ if(dialog.open)return Promise.resolve(false);
+ $('confirmTitle').textContent=title;$('confirmCopy').textContent=detail;
+ accept.textContent=acceptLabel;accept.className=destructive?'danger':'primary';
+ return new Promise(resolve=>{
+  let completed=false;
+  const finish=accepted=>{
+   if(completed)return;completed=true;
+   dialog.removeEventListener('cancel',onCancel);
+   cancel.onclick=null;accept.onclick=null;
+   if(dialog.open)dialog.close();
+   resolve(accepted);
+  };
+  const onCancel=e=>{e.preventDefault();finish(false)};
+  dialog.addEventListener('cancel',onCancel);
+  cancel.onclick=()=>finish(false);
+  accept.onclick=()=>finish(true);
+  dialog.showModal();cancel.focus();
+ });
+}
+function confirmImport(){
+ return confirmAction({title:'Tier表を読み込む',detail:'現在のTier表を、読み込んだ画像の内容で上書きしますか？',acceptLabel:'読み込む'});
+}
+function updateBusyControls(){$('resetBtn').disabled=generating||importing}
+function showEditor(){ $('output').classList.remove('show');$('editor').hidden=false;window.scrollTo(0,0) }
+async function generate(){
+ if(generating||!state.ranks.length)return;generating=true;updateBusyControls();$('finishBtn').disabled=true;$('finishBtn').textContent='生成中…';message('');
+ try{
+  const snapshot=validateState(JSON.parse(JSON.stringify(state)),mons),loaded=new Map();
+  const selected=[...new Map(snapshot.items.filter(m=>m.rank!==null).map(m=>[m.name,m])).values()];
+  // Batch decoding keeps the preview light on mobile.
+  for(let i=0;i<selected.length;i+=40)await Promise.all(selected.slice(i,i+40).map(async m=>{loaded.set(m.name,await loadImage(monsByName.get(m.name).img))}));
+  const canvas=document.createElement('canvas');drawTierImage(canvas,snapshot,monsByName,loaded);
+  const blob=await canvasBlob(canvas),raw=new Uint8Array(await blob.arrayBuffer()),png=addPngState(raw,snapshot),finalBlob=new Blob([png],{type:'image/png'});
+  const src=await blobDataUrl(finalBlob);if(generatedUrl)URL.revokeObjectURL(generatedUrl);
+  generatedUrl=URL.createObjectURL(finalBlob);$('generatedImg').src=src;
+  const name=(snapshot.title.trim()||'ポケとる Tier表').replace(/[\\/:*?"<>|]/g,'_').slice(0,60);
+  $('downloadBtn').href=generatedUrl;$('downloadBtn').download=name+'.png';
+  $('editor').hidden=true;$('output').classList.add('show');$('outputStatus').textContent='';window.scrollTo(0,0);
+ }catch(err){message(err.message||'画像を生成できませんでした。',true)}
+ finally{generating=false;updateBusyControls();$('finishBtn').disabled=!state.ranks.length;$('finishBtn').textContent='完成'}
+}
+async function importImage(file){
+ if(importing||generating||!file)return;
+ if(file.size>80*1024*1024){message('画像サイズが大きすぎます。元のPNGを選択してください。',true);return}
+ importing=true;updateBusyControls();$('importBtn').disabled=true;$('importBtn').textContent='読み込み中…';
+ try{
+  const bytes=new Uint8Array(await file.arrayBuffer());let restored=null;
+  if(sameBytes(bytes.subarray(0,8),PNG_SIGNATURE))restored=readPngState(bytes,mons);
+  if(!restored){
+   const url=URL.createObjectURL(file);
+   try{
+    const image=await loadImage(url);
+    if(image.width*image.height>16000000||image.width>10000||image.height>10000)throw Error('画像サイズが大きすぎます。');
+    const c=document.createElement('canvas');c.width=image.width;c.height=image.height;
+    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);restored=readPixelState(ctx.getImageData(0,0,c.width,c.height),mons);
+   }finally{URL.revokeObjectURL(url)}
+  }
+  if(!restored)throw Error('編集情報を読み取れません。このツールで生成した元のPNGを選択してください。');
+  if((state.items.length||state.title!==freshState().title||state.ranks.join()!==DEFAULT_RANKS.join())&&!await confirmImport())return;
+  state=restored;$('monSearch').value='';showEditor();renderAll();message('Tier表を復元しました。続けて編集できます。');
+ }catch(err){message(err.message||'画像を読み込めませんでした。',true)}
+ finally{importing=false;updateBusyControls();$('importBtn').disabled=false;$('importBtn').textContent='画像を読み込む';$('importFile').value=''}
+}
+$('tierTitle').addEventListener('input',e=>state.title=textLimit(e.target.value,MAX_TITLE));
+$('monSearch').addEventListener('input',renderSearch);
+$('clearSearch').onclick=()=>{$('monSearch').value='';renderSearch();$('monSearch').focus()};
+$('addRank').onclick=()=>{const r=$('rankSelect').value;if(r){addRank(state,r);renderBoard();message(r+'を追加しました。')}};
+$('memoInput').addEventListener('input',updateMemoCount);
+$('closeDialog').onclick=closeDialog;
+$('monDialog').addEventListener('close',()=>{editingId=null;draftRank=null});
+$('saveMonBtn').onclick=()=>{if(editingId!==null){editMon(state,editingId,draftRank,$('memoInput').value);closeDialog();renderBoard();renderSearch();message('変更を保存しました。')}};
+$('removeMonBtn').onclick=async()=>{
+ const item=state.items.find(m=>m.id===editingId);if(!item)return;
+ const accepted=await confirmAction({title:'削除しますか？',detail:item.name+'を1匹削除します。同じポケモンのほかの記録は残ります。',acceptLabel:'削除する',destructive:true});
+ if(!accepted||editingId!==item.id||!state.items.includes(item))return;
+ removeMon(state,item.id);closeDialog();renderBoard();renderSearch();message('1匹削除しました。');
+};
+$('returnMonBtn').onclick=()=>{if(editingId!==null){editMon(state,editingId,null,$('memoInput').value);closeDialog();renderBoard();renderSearch();message('追加欄に戻しました。')}};
+for(const [direction,id] of Object.entries({left:'moveLeft',right:'moveRight',first:'moveFirst',last:'moveLast'})){
+ $(id).onclick=()=>{if(moveMon(state,editingId,direction)){renderBoard();renderOrderControls();message('並び順を変更しました。')}};
+}
+$('resetBtn').onclick=async()=>{
+ if(generating||importing)return;
+ const accepted=await confirmAction({title:'リセットしますか？',detail:'追加したポケモンとメモをすべて削除し、タイトルとランク（S・A・B・C・D）を初期状態に戻します。',acceptLabel:'リセットする',destructive:true});
+ if(!accepted||generating||importing)return;
+ if($('monDialog').open)closeDialog();
+ state=freshState();editingId=null;draftRank=null;
+ $('monSearch').value='';$('rankSelect').value='';$('importFile').value='';$('memoInput').value='';updateMemoCount();
+ if(generatedUrl){URL.revokeObjectURL(generatedUrl);generatedUrl=null}
+ $('generatedImg').removeAttribute('src');$('downloadBtn').removeAttribute('href');$('outputStatus').textContent='';showEditor();renderAll();message('リセットしました。');
+};
+$('finishBtn').onclick=generate;
+$('backBtn').onclick=showEditor;
+$('importBtn').onclick=()=>$('importFile').click();
+$('importFile').onchange=e=>importImage(e.target.files?.[0]);
+renderAll();
+
+ document.getElementById('tierDataStatus').hidden=true;
+ document.getElementById('editor').hidden=false;
+} catch(err) {
+ console.error('Tier maker initialization failed',err);
+ document.getElementById('tierDataStatus').textContent='ポケモンデータを読み込めませんでした。サイトを再読み込みしてください。';
+ document.getElementById('importBtn').disabled=true;
+}
+</script></body></html>
