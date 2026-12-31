@@ -1,4 +1,4 @@
-import * as Tour from './tournament.js?v=20261231-v1';
+import * as Tour from './tournament.js?v=20270101-v2';
 import {uxData,uxStageOrder as baseStageOrder} from './ux-data.js?v=20261203-uxrate';
 import {firebaseConfig} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
@@ -1513,7 +1513,7 @@ function tourSnapshot(){
 }
 function tourEntryControl(s){
  const t=s.target,joined=t.entrants.includes(user.uid);
- return '<button type="button" class="tour-entry-button'+(joined?' entered':'')+'" data-tour-action="entry" '+(tourBusy?'disabled':'')+'>'+ (tourBusy?'保存中…':joined?'✓ 第'+t.id+'回 エントリー済み（取消）':'第'+t.id+'回大会にエントリーする　›')+'</button><div class="tour-entry-meta muted"><span>締切：'+tourDateTime(t.start)+'</span><span>'+t.entrants.length+'人がエントリー</span></div>';
+ return '<button type="button" class="tour-entry-button'+(joined?' entered':'')+'" data-tour-action="entry" '+(tourBusy?'disabled':'')+'><span class="tour-entry-date">'+tourDate(t.start)+' 開催</span><span class="tour-entry-label">'+ (tourBusy?'保存中…':joined?'✓ 第'+t.id+'回 エントリー済み（取消）':'第'+t.id+'回大会にエントリーする')+'</span>'+(!joined&&!tourBusy?'<span class="tour-chevron" aria-hidden="true">›</span>':'')+'</button><div class="tour-entry-meta muted"><span>締切：'+tourDateTime(t.start)+'</span><span>'+t.entrants.length+'人がエントリー</span></div>';
 }
 function renderHomeTournament(){
  if(!user)return;startTournamentData();
@@ -1531,10 +1531,10 @@ function tourPerson(uid,big=false){
 function tourName(uid){return safe(profiles[uid]?.name||'ユーザー')}
 function tourScore(p){return p?String(p.moves):'—'}
 function tourScoreCard(uid,p,me){
- return '<div class="tour-match-player '+(me?'me':'')+'">'+tourPerson(uid,true)+'<b>'+ (uid?tourName(uid):'不戦勝枠')+'</b><div class="muted">最高残り手数</div><strong class="tour-score-big">'+tourScore(p)+(p?'<small>手</small>':'')+'</strong></div>';
+ return '<div class="tour-match-player '+(me?'me':'')+'">'+tourPerson(uid,true)+'<b>'+ (uid===undefined?'対戦相手未確定':uid===null?'不戦勝枠':tourName(uid))+'</b><div class="muted">最高残り手数</div><strong class="tour-score-big">'+tourScore(p)+(p?'<small>手</small>':'')+'</strong></div>';
 }
 function tourMyMatch(t,rounds,now){
- const st=Tour.memberStatus(t,rounds,now,user.uid),r=rounds.find(r=>r.status==='active'),m=r?.matches.find(m=>m.a===user.uid||m.b===user.uid);
+ const st=Tour.memberStatus(t,rounds,now,user.uid),r=rounds.find(r=>r.status==='active'),m=r&&[...r.matches,...(r.thirdPlace?[r.thirdPlace]:[])].find(m=>m.a===user.uid||m.b===user.uid);
  let result;
  if(!m||t.entrants.length<2){
   const message=st.kind==='lost'?'今大会の対戦は終了しました。':st.kind==='neutral'?(t.entrants.length<2?'参加者が2人未満のため大会は成立しません。':'今大会には参加していません。'):'次の回戦をお待ちください。';
@@ -1542,7 +1542,7 @@ function tourMyMatch(t,rounds,now){
  }else{
   const a=m.a===user.uid,me=a?m.a:m.b,other=a?m.b:m.a,rec=a?m.ra:m.rb,otherRec=a?m.rb:m.ra;
   let msg='期間内の普段通りの投稿が自動反映されます。';
-  if(!other)msg='対戦相手がいないため不戦勝です。回戦終了後に次へ進出します。';
+  if(!other)msg='対戦相手がいないため不戦勝です。'+(m.third||r.i===t.roundCount-1?'回戦終了後に順位が確定します。':'回戦終了後に次へ進出します。');
   else if(rec&&otherRec){const d=Tour.decide(me,other,rec,otherRec);msg=rec.moves===otherRec.moves?'同点：'+(d.winner===me?'あなた':'対戦相手')+'が暫定リード。':d.winner===me?'現在、あなたがリードしています。':'現在、対戦相手がリードしています。'}
   result='<div class="tour-match-scores">'+tourScoreCard(me,rec,true)+'<b class="muted">VS</b>'+tourScoreCard(other,otherRec,false)+'</div><p class="tour-match-note muted">'+msg+'</p>';
  }
@@ -1550,11 +1550,22 @@ function tourMyMatch(t,rounds,now){
 }
 function tourBracketPerson(uid,p,m){
  const won=m.status==='done'&&uid!=null&&uid===m.winner,lost=m.status==='done'&&uid!=null&&!won;
- return '<div class="tour-bracket-person '+(won?'win':lost?'loss':'')+'">'+tourPerson(uid)+'<span class="tour-player-name">'+(uid===undefined?'勝者未確定':uid===null?'不戦勝枠':tourName(uid))+(uid===user.uid?'（自分）':'')+'</span><b>'+tourScore(p)+'</b></div>';
+ return '<div class="tour-bracket-person '+(won?'win':lost?'loss':'')+'">'+tourPerson(uid)+'<span class="tour-player-name">'+(uid===undefined?(m.third?'対戦者未確定':'勝者未確定'):uid===null?'不戦勝枠':tourName(uid))+(uid===user.uid?'（自分）':'')+'</span><b>'+tourScore(p)+'</b></div>';
 }
 function tourBracket(t,rounds){
  if(t.entrants.length<2)return '<section class="panel tour-panel"><h2>トーナメント表</h2><p class="muted">参加者が2人未満のため大会は成立しません。</p></section>';
  return '<section class="panel tour-panel"><div class="tour-row"><h2>トーナメント表</h2><span class="muted">数字：最高残り手数</span></div><div class="tour-bracket-scroll"><div class="tour-bracket" style="grid-template-columns:repeat('+rounds.length+',max-content)"><svg class="tour-bracket-lines" aria-hidden="true"></svg>'+rounds.map(r=>'<div class="tour-round"><header class="tour-round-header '+r.status+'"><b>'+r.label+'</b><small>'+tourRange(r.start,r.end)+' · '+({active:'開催中',done:'終了',upcoming:'予定'})[r.status]+'</small></header><div class="tour-match-list">'+r.matches.map(m=>'<div class="tour-bracket-match '+m.status+(m.a===user.uid||m.b===user.uid?' mine':'')+'" data-tour-match="'+m.i+'-'+m.j+'">'+tourBracketPerson(m.a,m.ra,m)+tourBracketPerson(m.b,m.rb,m)+'<small class="tour-bracket-result">'+safe(m.status==='done'?m.reason+(m.winner?'で勝利':''):m.status==='active'?'対戦中':'対戦予定')+'</small></div>').join('')+'</div></div>').join('')+'</div></div><p class="muted tour-bracket-hint">左右にスクロールすると決勝まで確認できます。</p></section>';
+}
+function tourThirdPlace(rounds){
+ const r=rounds.at(-1),m=r.thirdPlace;if(!m)return '';
+ const phase=m.status==='done'?'終了':m.status==='active'?'開催中':'予定';
+ const note=m.status==='upcoming'?'準決勝で敗れた選手が対戦します。':m.status==='active'&&(m.a==null||m.b==null)?'対象選手が不足している場合は不戦勝、または順位なしになります。':m.status==='done'?(m.winner?'3位：'+tourName(m.winner)+(Tour.matchLoser(m)?'　4位：'+tourName(Tour.matchLoser(m)):'')+'（'+safe(m.reason)+'）':'3位・4位の該当者なし（'+safe(m.reason)+'）'):'決勝と同じ期間の通常投稿で3位・4位を決定します。';
+ return '<section class="panel tour-panel tour-third"><div class="tour-row"><h2>3位決定戦</h2>'+tourChip({text:phase,kind:m.status==='active'?'active':'neutral'})+'</div><p class="muted">'+tourRange(r.start,r.end)+' · 決勝と同時開催</p><div class="tour-bracket-match '+m.status+(m.a===user.uid||m.b===user.uid?' mine':'')+'">'+tourBracketPerson(m.a,m.ra,m)+tourBracketPerson(m.b,m.rb,m)+'</div><p class="tour-match-note muted">'+note+'</p></section>';
+}
+function tourPlacements(t,rounds,now){
+ const rows=Tour.placements(t,rounds,now);
+ if(!rows.length)return '<p class="muted">順位の該当者なし</p>';
+ return '<div class="tour-final-results" aria-label="最終順位"><h3>最終順位</h3>'+rows.map(({rank,uid})=>'<div class="tour-result-row"><span class="tour-chip '+(['','champion','silver','bronze','placed'][rank])+'">'+rank+'位</span>'+tourPerson(uid)+'<b>'+tourName(uid)+(uid===user.uid?'（自分）':'')+'</b>'+(rank===1?'<span class="tour-result-label">優勝</span>':'')+'</div>').join('')+'</div>';
 }
 function drawTourLines(){
  const grid=$('roadTournamentContent').querySelector('.tour-bracket'),svg=grid?.querySelector('svg.tour-bracket-lines');if(!grid||!svg)return;
@@ -1568,7 +1579,7 @@ function drawTourLines(){
  svg.innerHTML=lines;
 }
 function tourRules(){
- return '<section class="panel tour-panel"><details class="tour-rules"><summary>トーナメントのルール</summary><ul><li>初回は2027/01/03 00:00（日本時間）開始。</li><li>各回戦は3日間。通常投稿の期間内最高残り手数で勝敗が決まります。編成は問いません。</li><li>同点の場合、最高記録を先に投稿した方が勝利します。完全に同時刻の場合は記録ID順で判定します。</li><li>片方のみ投稿の場合はその方が勝利。両者記録なしは両者敗退。奇数などで余る枠は不戦勝。2人未満は大会不成立（3日間の枠を使用）。</li><li>大会終了後2日間休み、次の大会開始時にエントリー締切となります。</li><li>通常投稿が削除された場合は集計から除外され、過去の対戦結果も再計算されます。</li></ul></details></section>';
+ return '<section class="panel tour-panel"><details class="tour-rules"><summary>トーナメントのルール</summary><ul><li>初回は2027/01/03 00:00（日本時間）開始。</li><li>各回戦は3日間。通常投稿の期間内最高残り手数で勝敗が決まります。編成は問いません。</li><li>同点の場合、最高記録を先に投稿した方が勝利します。完全に同時刻の場合は記録ID順で判定します。</li><li>片方のみ投稿の場合はその方が勝利。両者記録なしは両者敗退。奇数などで余る枠は不戦勝。2人未満は大会不成立（3日間の枠を使用）。</li><li>準決勝の敗者同士による3位決定戦を決勝と同時に3日間開催します。決勝で1位・2位、3位決定戦で3位・4位を決定します。2人大会には3位決定戦がなく、対象選手が不足した場合は不戦勝または順位なしとなります。</li><li>大会終了後2日間休み、次の大会開始時にエントリー締切となります。</li><li>通常投稿が削除された場合は集計から除外され、過去の対戦結果も再計算されます。</li></ul></details></section>';
 }
 function tourEntrantsHtml(entrants){
  if(!entrants.length)return '<p class="muted">まだエントリーがありません。</p>';
@@ -1587,10 +1598,10 @@ function renderTournamentPage(){
  }else if(!tourPostsReady()){
   el.innerHTML=history+'<section class="panel"><p class="muted">投稿データを同期中です。対戦結果はまだ確定表示できません。</p></section>'+(!past?entry:'')+tourRules();
  }else{
-  const rounds=Tour.bracket(t,posts,s.now),r=Tour.activeRound(t,s.now),done=s.now>=Tour.tournamentEnd(t),winner=done?rounds.at(-1)?.matches[0]?.winner:null;
+  const rounds=Tour.bracket(t,posts,s.now),r=Tour.activeRound(t,s.now),done=s.now>=Tour.tournamentEnd(t);
   const hours=r>=0?Math.max(0,Math.ceil((rounds[r].end-s.now)/3600000)):0,left=hours>=24?Math.floor(hours/24)+'日 '+hours%24+'時間':hours+'時間';
-  const title='<section class="panel tour-panel"><div class="tour-row"><div><p class="muted">ポケロードトーナメント</p><h2>第'+t.id+'回 大会</h2><p class="muted">'+tourRange(t.start,Tour.tournamentEnd(t))+' · 日本時間</p></div>'+tourChip({text:done?'終了':'開催中',kind:done?'neutral':'active'})+'</div><div class="tour-info"><div><small>現在の回戦</small><b>'+ (done?'大会終了':rounds[r]?.label||'開始前')+'</b></div><div><small>参加者</small><b>'+t.entrants.length+'人</b></div></div><div class="tour-steps">'+rounds.map(x=>'<div class="'+x.status+'"><i></i><small>'+x.label+'</small></div>').join('')+'</div><p class="muted">'+(done?(past?'終了日時：'+tourDateTime(Tour.tournamentEnd(t)):'次回開始：'+tourDateTime(Tour.nextStart(t))):'残り '+left+' · 締切 '+tourDateTime(rounds[r].end))+'</p>'+(winner?'<div class="tour-winner">'+tourPerson(winner,true)+'<div><small>優勝</small><b>'+tourName(winner)+'</b></div><span aria-hidden="true">🏆</span></div>':done?'<p class="muted">優勝者なし</p>':'')+'</section>';
-  el.innerHTML=history+title+(!past&&!done?tourMyMatch(t,rounds,s.now):'')+tourBracket(t,rounds)+(!past?entry:'')+tourRules();
+  const title='<section class="panel tour-panel"><div class="tour-row"><div><p class="muted">ポケロードトーナメント</p><h2>第'+t.id+'回 大会</h2><p class="muted">'+tourRange(t.start,Tour.tournamentEnd(t))+' · 日本時間</p></div>'+tourChip({text:done?'終了':'開催中',kind:done?'neutral':'active'})+'</div><div class="tour-info"><div><small>現在の回戦</small><b>'+ (done?'大会終了':rounds[r]?.thirdPlace?'決勝・3位決定戦':rounds[r]?.label||'開始前')+'</b></div><div><small>参加者</small><b>'+t.entrants.length+'人</b></div></div><div class="tour-steps">'+rounds.map(x=>'<div class="'+x.status+'"><i></i><small>'+x.label+'</small></div>').join('')+'</div><p class="muted">'+(done?(past?'終了日時：'+tourDateTime(Tour.tournamentEnd(t)):'次回開始：'+tourDateTime(Tour.nextStart(t))):'残り '+left+' · 締切 '+tourDateTime(rounds[r].end))+'</p>'+(done?tourPlacements(t,rounds,s.now):'')+'</section>';
+  el.innerHTML=history+title+(!past&&!done?tourMyMatch(t,rounds,s.now):'')+tourBracket(t,rounds)+tourThirdPlace(rounds)+(!past?entry:'')+tourRules();
  }
  const rules=el.querySelector('.tour-rules');if(rules)rules.open=detailsOpen;
  const entrantsDetails=el.querySelector('.tour-entrant-details');if(entrantsDetails)entrantsDetails.open=entrantsOpen;

@@ -83,20 +83,47 @@ export function bracket(t,posts,now){
    const result=finished&&ready?(t.entrants.length<2?{winner:null,reason:'参加者不足'}:decide(a,b,ra,rb)):{winner:undefined,reason:''};
    matches.push({i,j:j/2,a,b,ra,rb,...result,status:finished?'done':active?'active':'upcoming'});
   }
-  rounds.push({i,start,end,label:roundLabel(i,t.roundCount),status:finished?'done':active?'active':'upcoming',matches});
+  const round={i,start,end,label:roundLabel(i,t.roundCount),status:finished?'done':active?'active':'upcoming',matches};
+  // The semifinal losers compete in parallel with the final. Undefined means
+  // the semifinal isn't decided; null means the slot has no eligible player.
+  if(i===t.roundCount-1&&t.entrants.length>=3){
+   const semis=rounds[i-1].matches;
+   const loser=m=>m.status!=='done'?undefined:matchLoser(m);
+   const a=loser(semis[0]),b=loser(semis[1]),ready=a!==undefined&&b!==undefined;
+   const ra=now>=start&&ready?bests[i].get(a)??null:null,rb=now>=start&&ready?bests[i].get(b)??null:null;
+   const result=finished&&ready?decide(a,b,ra,rb):{winner:undefined,reason:''};
+   round.thirdPlace={i,j:0,a,b,ra,rb,...result,status:round.status,third:true};
+  }
+  rounds.push(round);
   slots=matches.map(m=>m.winner);
  }
  return rounds;
 }
+// No loser is assigned for a bye or if neither player has a winning record.
+export function matchLoser(m){
+ return m?.winner!=null&&m.a!=null&&m.b!=null?(m.winner===m.a?m.b:m.a):null;
+}
+export function placements(t,rounds,now){
+ if(now<tournamentEnd(t)||t.entrants.length<2)return [];
+ const final=rounds.at(-1),first=final.matches[0],third=final.thirdPlace;
+ return [[1,first.winner],[2,matchLoser(first)],[3,third?.winner],[4,matchLoser(third)]]
+ .filter(([,uid])=>uid!=null).map(([rank,uid])=>({rank,uid}));
+}
 export function memberStatus(t,rounds,now,uid){
  if(!t.entrants.includes(uid))return {text:'未参加',kind:'neutral'};
  if(t.entrants.length<2)return {text:now>=tournamentEnd(t)?'大会不成立':'参加者不足',kind:'neutral'};
+ const rank=placements(t,rounds,now).find(x=>x.uid===uid)?.rank;
+ if(rank)return {text:rank+'位',kind:rank===1?'champion':rank===2?'silver':rank===3?'bronze':'placed'};
+ const third=rounds.at(-1)?.thirdPlace;
+ if(third&&(third.a===uid||third.b===uid)){
+  if(third.status==='active')return {text:'3位決定戦',kind:'active'};
+  if(third.status==='done')return {text:'3位決定戦敗退',kind:'lost'};
+ }
  for(const r of rounds){
   const m=r.matches.find(m=>m.a===uid||m.b===uid);if(!m)continue;
-  if(r.status==='done'&&m.winner!==uid)return {text:'敗退',kind:'lost'};
+  if(r.status==='done'&&m.winner!==uid)return {text:r.label+'敗退',kind:'lost'};
   if(r.status==='active')return {text:r.label,kind:'active'};
  }
- if(now>=tournamentEnd(t)&&rounds.at(-1).matches[0]?.winner===uid)return {text:'優勝',kind:'champion'};
  return {text:'敗退',kind:'lost'};
 }
 export function activeRound(t,now){return now<t.start||now>=tournamentEnd(t)?-1:Math.floor((now-t.start)/ROUND)}
