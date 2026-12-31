@@ -21,7 +21,17 @@ export const roundLabel=(i,n)=>i===n-1?'決勝':i===n-2?'準決勝':(i+1)+'回�
 export function makeTournament(id,start,entrants){return {id,start,entrants:[...new Set(entrants)],roundCount:countRounds(new Set(entrants).size)}}
 // Registration events are immutable. Only events within the matching actual
 // entry window count; forged future IDs/deadlines cannot change the bracket.
-export function entrantsFor(rows,id,from,deadline,now){
+// tournamentId 0 is reserved for immutable per-user auto-entry settings.
+// Manual events from earlier versions retain the identical schema and order.
+function isAutoEvent(e){
+ return e.tournamentId===0&&typeof e.uid==='string'&&!!e.uid&&typeof e.joined==='boolean'&&!Object.hasOwn(e,'deadline')&&Number.isFinite(millis(e.createdAt));
+}
+export function autoEntryEnabled(rows,now,uid){
+ let last;
+ for(const e of rows)if(isAutoEvent(e)&&e.uid===uid&&millis(e.createdAt)<=now&&(!last||order(last,e)<0))last=e;
+ return last?.joined===true;
+}
+export function entrantsFor(rows,id,from,deadline,now,auto=new Map()){
  const last=new Map();
  for(const e of rows){
   const ts=millis(e.createdAt);
@@ -29,12 +39,31 @@ export function entrantsFor(rows,id,from,deadline,now){
   const old=last.get(e.uid);
   if(!old||order(old,e)<0)last.set(e.uid,e);
  }
- return [...last.values()].filter(e=>e.joined).sort(order).map(e=>e.uid);
+ // Explicit manual joins keep their original seed. A manual cancellation of
+ // this tournament overrides automatic participation until auto-entry is re-enabled.
+ // Turning auto-entry off cannot cancel an explicit manual join.
+ const joined=new Map([...last].filter(([,e])=>e.joined));
+ for(const [uid,e] of auto){
+  const manual=last.get(uid);
+  if(e.joined&&!joined.has(uid)&&(!manual||order(manual,e)<0))joined.set(uid,e);
+ }
+ return [...joined.values()].sort(order).map(e=>e.uid);
 }
 export function schedule(events,now){
- const byId=new Map();
- for(const e of events){if(!Number.isInteger(e.tournamentId)||e.tournamentId<1)continue;let list=byId.get(e.tournamentId);if(!list)byId.set(e.tournamentId,list=[]);list.push(e)}
- const entrants=(id,from,deadline)=>entrantsFor(byId.get(id)||[],id,from,deadline,now);
+ const byId=new Map(),autoRows=[];
+ for(const e of events){
+  if(isAutoEvent(e)){if(millis(e.createdAt)<=now)autoRows.push(e);continue}
+  if(!Number.isInteger(e.tournamentId)||e.tournamentId<1)continue;
+  let list=byId.get(e.tournamentId);if(!list)byId.set(e.tournamentId,list=[]);list.push(e)
+ }
+ autoRows.sort(order);
+ // Walk the auto log in chronological order. Each past bracket uses the
+ // setting at its own cutoff, not today's preference. No scheduled writes.
+ const auto=new Map();let cursor=0;
+ const entrants=(id,from,deadline)=>{
+  while(cursor<autoRows.length&&millis(autoRows[cursor].createdAt)<deadline){const e=autoRows[cursor++];auto.set(e.uid,e)}
+  return entrantsFor(byId.get(id)||[],id,from,deadline,now,auto)
+ };
  if(now<FIRST_START){
   return {current:null,history:[],target:{id:1,start:FIRST_START,entrants:entrants(1,-Infinity,FIRST_START)}};
  }
