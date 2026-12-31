@@ -1,3 +1,4 @@
+import * as Tour from './tournament.js?v=20261231-v1';
 import {uxData,uxStageOrder as baseStageOrder} from './ux-data.js?v=20261203-uxrate';
 import {firebaseConfig} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
@@ -635,7 +636,7 @@ function podiumCard(label,rows,format,ux=false){
  return `<div class="podium-card compact-five"><div class="podium-label">${label}</div>${Array.from({length:5},(_,i)=>{const r=sorted[i],rank=r?sorted.findIndex(x=>x.value===r.value)+1:i+1,c=['#ffdc70','#d7dfed','#dfa57a'][rank-1]||'#aab7ce';return `<div class="five-row" style="--medal:${c}"><b>${rank}位</b>${r?`<button class="person five-person" data-uid="${safe(r.uid)}" data-podium-view="${ux?'ux':'road'}">${avatar(profiles[r.uid]||{},r.uid)}<span>${safe(profiles[r.uid]?.name||'ユーザー')}</span></button>`:'<span class="five-person">—</span>'}<strong>${r?format(r.value):'—'}</strong></div>`}).join('')}</div>`;
 }
 function renderPodiums(){const el=$('podiumContent');if(!el)return;const counts=podiumCounts(posts.filter(p=>monthKey(dateOf(p))===currentSeasonMonth()));const unique=[...new Map(uxPosts.filter(p=>activeStage(p.stageIndex)).map(p=>[JSON.stringify([p.uid,p.stageIndex]),p])).values()];el.innerHTML=podiumTab==='road'?podiumCard('今月の完走数',counts,n=>n+'回')+podiumCard('自己ベスト（残り手数）',ranking(null,null,true).map(p=>({uid:p.uid,value:p.moves})),n=>n+'手'):podiumCard('クリア数',podiumUxReady?podiumCounts(unique):[],n=>n+' / '+uxStageOrder.length,true)+podiumCard('レート',podiumUxReady?uxRateRows():[],n=>n.toFixed(2)+'pt',true);document.querySelectorAll('[data-podium-tab]').forEach(b=>{const active=b.dataset.podiumTab===podiumTab;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}
-function render(){if(!user)return;updateHeaderAvatar();renderAnnouncements();updateUnread();renderRewards();if(page==='home'&&!uxMode){renderPodiums();renderHomeLogs();renderChatPreview();}if(page==='ranking')renderRoadView();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
+function render(){if(!user)return;updateHeaderAvatar();renderAnnouncements();updateUnread();renderRewards();if(page==='home'&&!uxMode){renderPodiums();renderHomeLogs();renderHomeTournament();renderChatPreview();}if(page==='ranking')renderRoadView();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
 function openUserProfile(uid,view='road'){
  if(!user||!uid)return;
  profileUid=uid;roadProfileView=view==='ux'?'ux':'road';
@@ -1022,7 +1023,7 @@ function wire(){
 function finishStartup(){clearTimeout(window.startupTimer);const el=$('startupLoading');if(el){el.classList.add('done');setTimeout(()=>el.remove(),220)}}
 $('homeRefresh').onclick=()=>refreshCoreFromButton($('homeRefresh'),'データを更新しました！');
 document.querySelectorAll('[data-notice-tab]').forEach(b=>b.onclick=()=>{noticeTab=b.dataset.noticeTab;const road=noticeTab==='road';show('notificationsList',road);show('updateNoticeList',!road);document.querySelectorAll('[data-notice-tab]').forEach(t=>{t.classList.toggle('active',t===b);t.setAttribute('aria-selected',String(t===b))});updateUnread()});
-$('adminAccountSearch').oninput=renderAccounts;document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.road-chat-bubble[data-ux-stage]')){e.preventDefault();uxOpenStage(Number(e.target.dataset.uxStage))}});wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup');finishStartup()}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{stopCoreData();stopAnnouncements();stopChat();stopSiteSettings();if($('logsDialog').open)$('logsDialog').close();user=u;profileUid=null;uxProfileUid=null;unreadLoaded=false;podiumUxReady=false;uxPosts=[];isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){podiumUxReady=false;uxPosts=[];closePostMenu();uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);finishStartup();return}if(cardInfo||creatingAccount){finishStartup();return;}try{const token=await u.getIdTokenResult(true);if(user?.uid!==u.uid)return;isAdmin=token.claims.admin===true}catch(err){console.warn(err)}if(user?.uid!==u.uid)return;show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await Promise.all([startSiteSettings(u.uid),load()]);if(user?.uid!==u.uid)return;startAnnouncements();go(page);finishStartup();await showLastMonthOnce()}catch(e){if(user?.uid===u.uid){go('home');notify('データ読み込みに失敗：'+errorText(e))}}finally{finishStartup()}})}catch(e){show('setup');notify(errorText(e));finishStartup()}}
+$('adminAccountSearch').oninput=renderAccounts;document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.road-chat-bubble[data-ux-stage]')){e.preventDefault();uxOpenStage(Number(e.target.dataset.uxStage))}});wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup');finishStartup()}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{stopTournamentData();stopCoreData();stopAnnouncements();stopChat();stopSiteSettings();if($('logsDialog').open)$('logsDialog').close();user=u;profileUid=null;uxProfileUid=null;unreadLoaded=false;podiumUxReady=false;uxPosts=[];isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){podiumUxReady=false;uxPosts=[];closePostMenu();uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);finishStartup();return}if(cardInfo||creatingAccount){finishStartup();return;}try{const token=await u.getIdTokenResult(true);if(user?.uid!==u.uid)return;isAdmin=token.claims.admin===true}catch(err){console.warn(err)}if(user?.uid!==u.uid)return;show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await Promise.all([startSiteSettings(u.uid),load()]);if(user?.uid!==u.uid)return;startAnnouncements();go(page);finishStartup();await showLastMonthOnce()}catch(e){if(user?.uid===u.uid){go('home');notify('データ読み込みに失敗：'+errorText(e))}}finally{finishStartup()}})}catch(e){show('setup');notify(errorText(e));finishStartup()}}
 
 
 // Refresh the full historical feed using the same Firestore collections as the rest of the site.
@@ -1153,11 +1154,11 @@ function renderRoadStats(){
  renderRewards();
 }
 function renderRoadView(){
- show('roadRankingContent',roadView==='ranking');show('roadStatsContent',roadView==='stats');
+ show('roadRankingContent',roadView==='ranking');show('roadStatsContent',roadView==='stats');show('roadTournamentContent',roadView==='tournament');
  document.querySelectorAll('[data-road-view]').forEach(b=>{const active=b.dataset.roadView===roadView;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});
- if(roadView==='ranking')renderRanking();else renderRoadStats();
+ if(roadView==='ranking')renderRanking();else if(roadView==='tournament')renderTournamentPage();else renderRoadStats();
 }
-document.querySelectorAll('[data-road-view]').forEach(b=>b.onclick=()=>{roadView=b.dataset.roadView;renderRoadView()});
+document.querySelectorAll('[data-road-view]').forEach(b=>b.onclick=()=>{roadView=b.dataset.roadView;if(roadView==='tournament')tourHistoryId=null;renderRoadView()});
 $('roadFinishCharts').addEventListener('click',e=>{const b=e.target.closest('[data-chart-kind]');if(!b||b.disabled)return;const kind=b.dataset.chartKind;chartOffsets[kind]=Math.max(0,chartOffsets[kind]+(b.dataset.chartDir==='older'?1:-1));renderRoadStats()});
 $('rewardMonth').onchange=renderRewards;
 
@@ -1238,6 +1239,7 @@ async function startSiteSettings(uid){
 }
 async function recoverAuxiliaryData(){
  if(!user)return;
+ startTournamentData(true);
  if(settingsRetryAt&&Date.now()>=settingsRetryAt&&(!settingsReady.catalog||!settingsReady.links)){
   for(const stop of settingsStop)stop();settingsStop=[];settingsRetryAt=0;
   await startSiteSettings(user.uid);
@@ -1458,3 +1460,181 @@ $('bestRatingGenerate').onclick=async()=>{
  }catch(e){status.textContent='画像を生成できませんでした：'+errorText(e)}
  finally{busy(button,false)}
 };
+
+// Tournament integration: one independent listener; existing posts/profiles
+// are reused. Failed tournament reads do not prevent access to other features.
+const TOURNAMENT_COLLECTION='tournamentEntries';
+let tourSession=null,tourHistoryId=null,tourTick=null,tourBusy=false;
+const tourIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6m4-6v6M4 7h4m8-3v6m4-6v6m-4-3h4M6 10v4h6m6-4v4h-6m0 0v6"/></svg>';
+const tourFormat=(t,opt)=>new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',...opt}).format(new Date(t));
+const tourDate=t=>tourFormat(t,{month:'numeric',day:'numeric'});
+const tourDateTime=t=>tourFormat(t,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const tourRange=(a,b)=>tourDate(a)+' 〜 '+tourDate(b-1);
+const tourChip=st=>'<span class="tour-chip '+st.kind+'">'+safe(st.text)+'</span>';
+function stopTournamentData(){
+ const old=tourSession;tourSession=null;
+ try{old?.stop?.()}catch{}
+ if(tourTick!==null)clearInterval(tourTick);
+ tourTick=null;tourHistoryId=null;tourBusy=false;
+}
+function tourVisible(){return user&&!uxMode&&!creatingAccount&&!cardInfo&&(page==='home'||page==='ranking'&&roadView==='tournament')}
+function tourRenderVisible(){
+ if(!tourVisible())return;
+ if(page==='home')renderHomeTournament();else renderTournamentPage();
+}
+function startTournamentData(retry=false){
+ if(!user)return;
+ if(tourSession?.uid!==user.uid){stopTournamentData();tourSession={uid:user.uid,rows:[],status:'idle',stop:null,retryAt:0,attempt:0,error:null};}
+ const s=tourSession;
+ if(tourTick===null)tourTick=setInterval(()=>{if(!document.hidden&&tourVisible()&&document.activeElement?.id!=='tourHistorySelect')tourRenderVisible()},15000);
+ if(s.status!=='idle'&&!(retry&&s.status==='error'&&Date.now()>=s.retryAt))return;
+ s.status='loading';s.error=null;const attempt=++s.attempt,current=()=>tourSession===s&&user?.uid===s.uid&&s.attempt===attempt;
+ const fail=err=>{if(!current())return;s.status='error';s.error=err;s.retryAt=Date.now()+60000;s.stop=null;tourRenderVisible()};
+ try{
+  s.stop=onSnapshot(collection(db,TOURNAMENT_COLLECTION),{includeMetadataChanges:true},snap=>{
+   if(!current())return;
+   if(snap.metadata?.fromCache){s.status='loading';tourRenderVisible();return}
+   if(snap.metadata?.hasPendingWrites)return;
+   s.rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+   s.status='live';s.error=null;tourRenderVisible();
+  },fail);
+ }catch(e){fail(e)}
+}
+function tourDataMessage(){
+ return tourSession?.status==='error'
+ ? '大会データを読み込めません：'+errorText(tourSession.error)+'。少し待ってホームの更新を押してください。'
+ : '大会データを読み込んでいます…';
+}
+const tourPostsReady=()=>coreSession?.sources.posts.status==='live';
+function tourSnapshot(){
+ if(tourSession?.status!=='live')return null;
+ const now=Date.now(),data=Tour.schedule(tourSession.rows,now);
+ return {...data,now};
+}
+function tourEntryControl(s){
+ const t=s.target,joined=t.entrants.includes(user.uid);
+ return '<button type="button" class="tour-entry-button'+(joined?' entered':'')+'" data-tour-action="entry" '+(tourBusy?'disabled':'')+'>'+ (tourBusy?'保存中…':joined?'✓ 第'+t.id+'回 エントリー済み（取消）':'第'+t.id+'回大会にエントリーする　›')+'</button><div class="tour-entry-meta muted"><span>締切：'+tourDateTime(t.start)+'</span><span>'+t.entrants.length+'人がエントリー</span></div>';
+}
+function renderHomeTournament(){
+ if(!user)return;startTournamentData();
+ const el=$('homeTournament'),s=tourSnapshot();
+ if(!s){el.innerHTML='<h2>ポケロードトーナメント</h2><p class="muted">'+safe(tourDataMessage())+'</p>';return}
+ const t=s.current,done=t&&s.now>=Tour.tournamentEnd(t);
+ const st=!t?{text:s.target.entrants.includes(user.uid)?'参加予定':'未参加',kind:s.target.entrants.includes(user.uid)?'active':'neutral'}
+ :tourPostsReady()?Tour.memberStatus(t,Tour.bracket(t,posts,s.now),s.now,user.uid):{text:'集計中',kind:'neutral'};
+ el.innerHTML='<div class="tour-home-heading">第'+(t?.id??s.target.id)+'回 ポケロードトーナメント · '+(!t?'エントリー受付中':done?'大会終了':'開催中')+'</div><button type="button" class="tour-home-button" data-tour-action="open"><span class="tour-button-title">'+tourIcon+(!t?'トーナメントを見る':done?'直近のトーナメントを見る':'開催中のトーナメントを見る')+'</span>'+tourChip(st)+'<span class="tour-chevron" aria-hidden="true">›</span></button>'+tourEntryControl(s);
+}
+function tourPerson(uid,big=false){
+ if(!uid)return '<span class="tour-placeholder" aria-hidden="true">—</span>';
+ return '<button type="button" class="person tour-avatar" data-uid="'+safe(uid)+'" aria-label="プロフィールを見る">'+avatar(profiles[uid]||{},uid,big)+'</button>';
+}
+function tourName(uid){return safe(profiles[uid]?.name||'ユーザー')}
+function tourScore(p){return p?String(p.moves):'—'}
+function tourScoreCard(uid,p,me){
+ return '<div class="tour-match-player '+(me?'me':'')+'">'+tourPerson(uid,true)+'<b>'+ (uid?tourName(uid):'不戦勝枠')+'</b><div class="muted">最高残り手数</div><strong class="tour-score-big">'+tourScore(p)+(p?'<small>手</small>':'')+'</strong></div>';
+}
+function tourMyMatch(t,rounds,now){
+ const st=Tour.memberStatus(t,rounds,now,user.uid),r=rounds.find(r=>r.status==='active'),m=r?.matches.find(m=>m.a===user.uid||m.b===user.uid);
+ let result;
+ if(!m||t.entrants.length<2){
+  const message=st.kind==='lost'?'今大会の対戦は終了しました。':st.kind==='neutral'?(t.entrants.length<2?'参加者が2人未満のため大会は成立しません。':'今大会には参加していません。'):'次の回戦をお待ちください。';
+  result='<p class="muted">'+message+'</p>';
+ }else{
+  const a=m.a===user.uid,me=a?m.a:m.b,other=a?m.b:m.a,rec=a?m.ra:m.rb,otherRec=a?m.rb:m.ra;
+  let msg='期間内の普段通りの投稿が自動反映されます。';
+  if(!other)msg='対戦相手がいないため不戦勝です。回戦終了後に次へ進出します。';
+  else if(rec&&otherRec){const d=Tour.decide(me,other,rec,otherRec);msg=rec.moves===otherRec.moves?'同点：'+(d.winner===me?'あなた':'対戦相手')+'が暫定リード。':d.winner===me?'現在、あなたがリードしています。':'現在、対戦相手がリードしています。'}
+  result='<div class="tour-match-scores">'+tourScoreCard(me,rec,true)+'<b class="muted">VS</b>'+tourScoreCard(other,otherRec,false)+'</div><p class="tour-match-note muted">'+msg+'</p>';
+ }
+ return '<section class="panel tour-panel"><div class="tour-row"><h2>あなたの対戦</h2>'+tourChip(st)+'</div>'+result+'</section>';
+}
+function tourBracketPerson(uid,p,m){
+ const won=m.status==='done'&&uid!=null&&uid===m.winner,lost=m.status==='done'&&uid!=null&&!won;
+ return '<div class="tour-bracket-person '+(won?'win':lost?'loss':'')+'">'+tourPerson(uid)+'<span class="tour-player-name">'+(uid===undefined?'勝者未確定':uid===null?'不戦勝枠':tourName(uid))+(uid===user.uid?'（自分）':'')+'</span><b>'+tourScore(p)+'</b></div>';
+}
+function tourBracket(t,rounds){
+ if(t.entrants.length<2)return '<section class="panel tour-panel"><h2>トーナメント表</h2><p class="muted">参加者が2人未満のため大会は成立しません。</p></section>';
+ return '<section class="panel tour-panel"><div class="tour-row"><h2>トーナメント表</h2><span class="muted">数字：最高残り手数</span></div><div class="tour-bracket-scroll"><div class="tour-bracket" style="grid-template-columns:repeat('+rounds.length+',max-content)"><svg class="tour-bracket-lines" aria-hidden="true"></svg>'+rounds.map(r=>'<div class="tour-round"><header class="tour-round-header '+r.status+'"><b>'+r.label+'</b><small>'+tourRange(r.start,r.end)+' · '+({active:'開催中',done:'終了',upcoming:'予定'})[r.status]+'</small></header><div class="tour-match-list">'+r.matches.map(m=>'<div class="tour-bracket-match '+m.status+(m.a===user.uid||m.b===user.uid?' mine':'')+'" data-tour-match="'+m.i+'-'+m.j+'">'+tourBracketPerson(m.a,m.ra,m)+tourBracketPerson(m.b,m.rb,m)+'<small class="tour-bracket-result">'+safe(m.status==='done'?m.reason+(m.winner?'で勝利':''):m.status==='active'?'対戦中':'対戦予定')+'</small></div>').join('')+'</div></div>').join('')+'</div></div><p class="muted tour-bracket-hint">左右にスクロールすると決勝まで確認できます。</p></section>';
+}
+function drawTourLines(){
+ const grid=$('roadTournamentContent').querySelector('.tour-bracket'),svg=grid?.querySelector('svg.tour-bracket-lines');if(!grid||!svg)return;
+ const g=grid.getBoundingClientRect();svg.setAttribute('width',g.width);svg.setAttribute('height',g.height);svg.setAttribute('viewBox','0 0 '+g.width+' '+g.height);
+ let lines='';
+ for(const node of grid.querySelectorAll('[data-tour-match]')){
+  const [i,j]=node.dataset.tourMatch.split('-').map(Number),target=grid.querySelector('[data-tour-match="'+(i+1)+'-'+Math.floor(j/2)+'"]');if(!target)continue;
+  const a=node.getBoundingClientRect(),b=target.getBoundingClientRect(),x1=a.right-g.left,y1=(a.top+a.bottom)/2-g.top,x2=b.left-g.left,y2=(b.top+b.bottom)/2-g.top;
+  lines+='<path d="M'+x1+' '+y1+' H'+((x1+x2)/2)+' V'+y2+' H'+x2+'" fill="none" stroke="var(--appearance-344159,#667c9c)" stroke-width="1.5"/>';
+ }
+ svg.innerHTML=lines;
+}
+function tourRules(){
+ return '<section class="panel tour-panel"><details class="tour-rules"><summary>トーナメントのルール</summary><ul><li>初回は2027/01/03 00:00（日本時間）開始。</li><li>各回戦は3日間。通常投稿の期間内最高残り手数で勝敗が決まります。編成は問いません。</li><li>同点の場合、最高記録を先に投稿した方が勝利します。完全に同時刻の場合は記録ID順で判定します。</li><li>片方のみ投稿の場合はその方が勝利。両者記録なしは両者敗退。奇数などで余る枠は不戦勝。2人未満は大会不成立（3日間の枠を使用）。</li><li>大会終了後2日間休み、次の大会開始時にエントリー締切となります。</li><li>通常投稿が削除された場合は集計から除外され、過去の対戦結果も再計算されます。</li></ul></details></section>';
+}
+function tourEntrantsHtml(entrants){
+ if(!entrants.length)return '<p class="muted">まだエントリーがありません。</p>';
+ return '<div class="tour-entrants">'+entrants.map(uid=>'<div class="tour-entrant">'+tourPerson(uid)+'<span>'+tourName(uid)+(uid===user.uid?'（自分）':'')+'</span></div>').join('')+'</div>';
+}
+function renderTournamentPage(){
+ if(!user)return;startTournamentData();
+ const el=$('roadTournamentContent'),s=tourSnapshot();
+ if(!s){el.innerHTML='<section class="panel"><p class="muted">'+safe(tourDataMessage())+'</p></section>';return}
+ const selected=s.history.find(t=>t.id===tourHistoryId),t=selected||s.current,past=!!selected;
+ const scroll=el.querySelector('.tour-bracket-scroll')?.scrollLeft||0,detailsOpen=el.querySelector('.tour-rules')?.open||false,entrantsOpen=el.querySelector('.tour-entrant-details')?.open||false;
+ const history='<div class="tour-history"><label for="tourHistorySelect">過去のトーナメント</label><select id="tourHistorySelect"><option value="">'+(s.current?'開催中・直近の大会':'第1回（エントリー期間）')+'</option>'+[...s.history].reverse().map(x=>'<option value="'+x.id+'" '+(tourHistoryId===x.id?'selected':'')+'>第'+x.id+'回（'+tourRange(x.start,Tour.tournamentEnd(x))+'）</option>').join('')+'</select></div>';
+ const entry='<section class="panel tour-panel"><h2>'+(s.current?'次回大会へのエントリー':'第1回大会へのエントリー')+'</h2><p class="muted">開始：'+tourDateTime(s.target.start)+'（JST）</p>'+tourEntryControl(s)+'<details class="tour-entrant-details"><summary>参加予定者 '+s.target.entrants.length+'人</summary>'+tourEntrantsHtml(s.target.entrants)+'</details></section>';
+ if(!t){
+  el.innerHTML=history+'<section class="panel tour-panel"><div class="tour-row"><h2>第1回 ポケロードトーナメント</h2>'+tourChip({text:'受付中',kind:'active'})+'</div><div class="tour-info"><div><small>開催開始</small><b>1/3 00:00</b></div><div><small>参加予定者</small><b>'+s.target.entrants.length+'人</b></div></div><p class="muted">エントリー締切後、参加人数に応じて対戦表が作成されます。</p></section>'+entry+tourRules();
+ }else if(!tourPostsReady()){
+  el.innerHTML=history+'<section class="panel"><p class="muted">投稿データを同期中です。対戦結果はまだ確定表示できません。</p></section>'+(!past?entry:'')+tourRules();
+ }else{
+  const rounds=Tour.bracket(t,posts,s.now),r=Tour.activeRound(t,s.now),done=s.now>=Tour.tournamentEnd(t),winner=done?rounds.at(-1)?.matches[0]?.winner:null;
+  const hours=r>=0?Math.max(0,Math.ceil((rounds[r].end-s.now)/3600000)):0,left=hours>=24?Math.floor(hours/24)+'日 '+hours%24+'時間':hours+'時間';
+  const title='<section class="panel tour-panel"><div class="tour-row"><div><p class="muted">ポケロードトーナメント</p><h2>第'+t.id+'回 大会</h2><p class="muted">'+tourRange(t.start,Tour.tournamentEnd(t))+' · 日本時間</p></div>'+tourChip({text:done?'終了':'開催中',kind:done?'neutral':'active'})+'</div><div class="tour-info"><div><small>現在の回戦</small><b>'+ (done?'大会終了':rounds[r]?.label||'開始前')+'</b></div><div><small>参加者</small><b>'+t.entrants.length+'人</b></div></div><div class="tour-steps">'+rounds.map(x=>'<div class="'+x.status+'"><i></i><small>'+x.label+'</small></div>').join('')+'</div><p class="muted">'+(done?(past?'終了日時：'+tourDateTime(Tour.tournamentEnd(t)):'次回開始：'+tourDateTime(Tour.nextStart(t))):'残り '+left+' · 締切 '+tourDateTime(rounds[r].end))+'</p>'+(winner?'<div class="tour-winner">'+tourPerson(winner,true)+'<div><small>優勝</small><b>'+tourName(winner)+'</b></div><span aria-hidden="true">🏆</span></div>':done?'<p class="muted">優勝者なし</p>':'')+'</section>';
+  el.innerHTML=history+title+(!past&&!done?tourMyMatch(t,rounds,s.now):'')+tourBracket(t,rounds)+(!past?entry:'')+tourRules();
+ }
+ const rules=el.querySelector('.tour-rules');if(rules)rules.open=detailsOpen;
+ const entrantsDetails=el.querySelector('.tour-entrant-details');if(entrantsDetails)entrantsDetails.open=entrantsOpen;
+ const bracket=el.querySelector('.tour-bracket-scroll');if(bracket)bracket.scrollLeft=scroll;
+ requestAnimationFrame(drawTourLines);
+}
+async function toggleTournamentEntry(){
+ if(tourBusy||!user)return;
+ const s=tourSnapshot();if(!s)return notify('大会データの同期を待ってください');
+ const t=s.target,uid=user.uid,session=tourSession,cancel=t.entrants.includes(uid);
+ if(!confirm('第'+t.id+'回大会'+(cancel?'のエントリーを取り消しますか？':'にエントリーしますか？')+'\n開始：'+tourDateTime(t.start)+'（日本時間）'))return;
+ const current=tourSnapshot();if(user?.uid!==uid||!current||current.target.id!==t.id||current.target.start!==t.start||current.target.entrants.includes(uid)!==cancel)return notify('大会の状態が変わりました。もう一度操作してください。');
+ tourBusy=true;tourRenderVisible();
+ try{
+  const ref=await addDoc(collection(db,TOURNAMENT_COLLECTION),{uid,tournamentId:t.id,joined:!cancel,deadline:new Date(t.start),createdAt:serverTimestamp()});
+  // Acknowledged writes are verified against the server-confirmed entry log,
+  // including the actual entry window. No additional Firestore reads.
+  let saved=null;
+  for(let i=0;i<40&&tourSession===session&&user?.uid===uid;i++){
+   saved=session.rows.find(x=>x.id===ref.id);
+   if(saved)break;
+   await new Promise(resolve=>setTimeout(resolve,125));
+  }
+  if(tourSession===session&&user?.uid===uid){
+   if(!saved)notify('保存しました。大会データへの反映を待っています。');
+   else{
+    const serverTime=Tour.millis(saved.createdAt),target=Tour.schedule(session.rows,serverTime).target;
+    if(target.id!==t.id||target.start!==t.start||target.entrants.includes(uid)===cancel)notify('大会の受付状況が変わりました。参加状況を確認してください。');
+    else notify(cancel?'エントリーを取り消しました。':'第'+t.id+'回大会にエントリーしました。');
+   }
+  }
+ }catch(e){if(tourSession===session&&user?.uid===uid)notify('エントリーを保存できません：'+errorText(e))}
+ finally{if(tourSession===session){tourBusy=false;tourRenderVisible()}}
+}
+
+// Bind only the two tournament surfaces; existing global profile click handler
+// remains in charge of all .person buttons.
+for(const id of ['homeTournament','roadTournamentContent']){
+ $(id).addEventListener('click',e=>{
+  const b=e.target.closest('[data-tour-action]');if(!b||b.disabled)return;
+  if(b.dataset.tourAction==='open'){roadView='tournament';tourHistoryId=null;go('ranking')}
+  if(b.dataset.tourAction==='entry')toggleTournamentEntry();
+ });
+}
+$('roadTournamentContent').addEventListener('change',e=>{if(e.target.id==='tourHistorySelect'){tourHistoryId=e.target.value?Number(e.target.value):null;renderTournamentPage()}});
+window.addEventListener('resize',()=>{if(user&&!uxMode&&page==='ranking'&&roadView==='tournament')requestAnimationFrame(drawTourLines)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tourRenderVisible()});
