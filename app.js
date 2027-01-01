@@ -1514,7 +1514,7 @@ function tourSnapshot(){
 }
 function tourEntryControl(s){
  const t=s.target,joined=t.entrants.includes(user.uid),auto=Tour.autoEntryEnabled(tourSession.rows,s.now,user.uid);
- return '<div class="tour-entry-actions"><button type="button" class="tour-auto-button'+(auto?' enabled':'')+'" data-tour-action="auto" aria-pressed="'+auto+'" '+(tourBusy?'disabled':'')+'><span>自動エントリー</span><small>'+(auto?'ON':'OFF')+'</small></button><button type="button" class="tour-entry-button'+(joined?' entered':'')+'" data-tour-action="entry" '+(tourBusy?'disabled':'')+'><span class="tour-entry-date">'+tourFullDate(t.start)+'開催'+(!joined?'<span class="tour-entry-open">（受付中）</span>':'')+'</span><span class="tour-entry-label">'+(tourBusy?'保存中…':joined?'✓ 第'+t.id+'回 エントリー済み（取消）':'第'+t.id+'回大会にエントリーする')+'</span>'+(!joined&&!tourBusy?'<span class="tour-chevron" aria-hidden="true">›</span>':'')+'</button></div><div class="tour-entry-meta muted"><span>締切：'+tourDateTime(t.start)+'</span><span>'+t.entrants.length+'人がエントリー</span></div>';
+ return '<div class="tour-entry-actions"><button type="button" class="tour-auto-button'+(auto?' enabled':'')+'" data-tour-action="auto" aria-pressed="'+auto+'" '+(tourBusy?'disabled':'')+'><span>自動エントリー</span><small>'+(auto?'ON':'OFF')+'</small></button><button type="button" class="tour-entry-button'+(joined?' entered':'')+'" data-tour-action="entry" '+(tourBusy?'disabled':'')+'><span class="tour-entry-date">'+tourFullDate(t.start)+'開催'+(!joined?'<span class="tour-entry-open">（受付中）</span>':'')+'</span><span class="tour-entry-label">'+(tourBusy?'保存中…':joined?'✓ 第'+t.id+'回 エントリー済み':'第'+t.id+'回大会にエントリーする')+'</span>'+(!joined&&!tourBusy?'<span class="tour-chevron" aria-hidden="true">›</span>':'')+'</button></div><div class="tour-entry-meta muted"><span>締切：'+tourDateTime(t.start)+'</span><span>'+t.entrants.length+'人がエントリー</span></div>';
 }
 function renderHomeTournament(){
  if(!user)return;startTournamentData();
@@ -1523,7 +1523,7 @@ function renderHomeTournament(){
  const t=s.current,done=t&&s.now>=Tour.tournamentEnd(t);
  const st=!t?{text:s.target.entrants.includes(user.uid)?'参加予定':'未参加',kind:s.target.entrants.includes(user.uid)?'active':'neutral'}
  :tourPostsReady()?Tour.memberStatus(t,Tour.bracket(t,posts,s.now),s.now,user.uid):{text:'集計中',kind:'neutral'};
- el.innerHTML='<div class="tour-home-heading">第'+(t?.id??s.target.id)+'回 ポケロードトーナメント · '+(!t?'エントリー受付中':done?'大会終了':'開催中')+'</div><button type="button" class="tour-home-button" data-tour-action="open"><span class="tour-button-title">'+tourIcon+(!t?'トーナメントを見る':done?'直近のトーナメントを見る':'開催中のトーナメントを見る')+'</span>'+tourChip(st)+'<span class="tour-chevron" aria-hidden="true">›</span></button>'+tourEntryControl(s);
+ el.innerHTML='<div class="tour-home-heading">第'+(t?.id??s.target.id)+'回 ポケロードトーナメント · '+(!t?'エントリー受付中':done?'大会終了':'開催中')+'</div><button type="button" class="tour-home-button" data-tour-action="open"><span class="tour-button-title">'+tourIcon+'<span class="tour-home-button-copy"><small class="tour-home-period">'+(t?'開催期間：'+tourRange(t.start,Tour.tournamentEnd(t)):'開催開始：'+tourFullDate(s.target.start))+'</small><span class="tour-home-label">'+(!t?'トーナメントを見る':done?'直近のトーナメントを見る':'開催中のトーナメントを見る')+'</span></span></span>'+tourChip(st)+'<span class="tour-chevron" aria-hidden="true">›</span></button>'+tourEntryControl(s);
 }
 function tourPerson(uid,big=false){
  if(!uid)return '<span class="tour-placeholder" aria-hidden="true">—</span>';
@@ -1591,27 +1591,36 @@ function tourEntrantsHtml(entrants){
  if(!entrants.length)return '<p class="muted">まだエントリーがありません。</p>';
  return '<div class="tour-entrants">'+entrants.map(uid=>'<div class="tour-entrant">'+tourPerson(uid)+'<span>'+tourName(uid)+(uid===user.uid?'（自分）':'')+'</span></div>').join('')+'</div>';
 }
+function tourParticipantsInfo(t,open,upcoming=false){
+ return '<button type="button" class="tour-participants-button" data-tour-action="participants" aria-expanded="'+open+'" aria-controls="tourCurrentParticipants"><small>'+(upcoming?'参加予定者':'参加者')+'</small><span class="tour-participants-count"><b>'+t.entrants.length+'人</b><span class="tour-participants-link">'+(open?'一覧を閉じる':'一覧を見る')+' <span aria-hidden="true">⌄</span></span></span></button>';
+}
+function tourParticipantsPanel(t,open,upcoming=false){
+ return '<div class="tour-current-participants" id="tourCurrentParticipants" data-tour-id="'+t.id+'"'+(open?'':' hidden')+'><h3>'+(upcoming?'参加予定者一覧':'参加者一覧')+'（'+t.entrants.length+'人）</h3>'+tourEntrantsHtml(t.entrants)+'</div>';
+}
 function renderTournamentPage(){
  if(!user)return;startTournamentData();
  const el=$('roadTournamentContent'),s=tourSnapshot();
  if(!s){el.innerHTML='<section class="panel"><p class="muted">'+safe(tourDataMessage())+'</p></section>';return}
  const selected=s.history.find(t=>t.id===tourHistoryId),t=selected||s.current,past=!!selected;
  const scroll=el.querySelector('.tour-bracket-scroll')?.scrollLeft||0,detailsOpen=el.querySelector('.tour-rules')?.open||false,entrantsOpen=el.querySelector('.tour-entrant-details')?.open||false;
+ const previousParticipants=el.querySelector('.tour-current-participants'),participantsOpen=!!(previousParticipants&&Number(previousParticipants.dataset.tourId)===(t||s.target).id&&!previousParticipants.hidden);
+ const stepsScroll=el.querySelector('.tour-steps')?.scrollLeft||0;
  const history='<div class="tour-history"><label for="tourHistorySelect">過去のトーナメント</label><select id="tourHistorySelect"><option value="">'+(s.current?'開催中・直近の大会':'第1回（エントリー期間）')+'</option>'+[...s.history].reverse().map(x=>'<option value="'+x.id+'" '+(tourHistoryId===x.id?'selected':'')+'>第'+x.id+'回（'+tourRange(x.start,Tour.tournamentEnd(x))+'）</option>').join('')+'</select></div>';
  const entry='<section class="panel tour-panel"><h2>'+(s.current?'次回大会へのエントリー':'第1回大会へのエントリー')+'</h2><p class="muted">開始：'+tourDateTime(s.target.start)+'（JST）</p>'+tourEntryControl(s)+'<details class="tour-entrant-details"><summary>参加予定者 '+s.target.entrants.length+'人</summary>'+tourEntrantsHtml(s.target.entrants)+'</details></section>';
  if(!t){
-  el.innerHTML=history+'<section class="panel tour-panel"><div class="tour-row"><h2>第1回 ポケロードトーナメント</h2>'+tourChip({text:'受付中',kind:'active'})+'</div><div class="tour-info"><div><small>開催開始</small><b>1/3 00:00</b></div><div><small>参加予定者</small><b>'+s.target.entrants.length+'人</b></div></div><p class="muted">エントリー締切後、参加人数に応じて対戦表が作成されます。</p></section>'+entry+tourRules();
+  el.innerHTML=history+'<section class="panel tour-panel"><div class="tour-row"><h2>第1回 ポケロードトーナメント</h2>'+tourChip({text:'受付中',kind:'active'})+'</div><div class="tour-info"><div><small>開催開始</small><b>1/3 00:00</b></div>'+tourParticipantsInfo(s.target,participantsOpen,true)+'</div>'+tourParticipantsPanel(s.target,participantsOpen,true)+'<p class="muted">エントリー締切後、参加人数に応じて対戦表が作成されます。</p></section>'+entry+tourRules();
  }else if(!tourPostsReady()){
   el.innerHTML=history+'<section class="panel"><p class="muted">投稿データを同期中です。対戦結果はまだ確定表示できません。</p></section>'+(!past?entry:'')+tourRules();
  }else{
   const rounds=Tour.bracket(t,posts,s.now),r=Tour.activeRound(t,s.now),done=s.now>=Tour.tournamentEnd(t);
   const hours=r>=0?Math.max(0,Math.ceil((rounds[r].end-s.now)/3600000)):0,left=hours>=24?Math.floor(hours/24)+'日 '+hours%24+'時間':hours+'時間';
-  const title='<section class="panel tour-panel"><div class="tour-row"><div><p class="muted">ポケロードトーナメント</p><h2>第'+t.id+'回 大会</h2><p class="muted">'+tourRange(t.start,Tour.tournamentEnd(t))+' · 日本時間</p></div>'+tourChip({text:done?'終了':'開催中',kind:done?'neutral':'active'})+'</div><div class="tour-info"><div><small>現在の回戦</small><b>'+ (done?'大会終了':rounds[r]?.thirdPlace?'決勝・3位決定戦':rounds[r]?.label||'開始前')+'</b></div><div><small>参加者</small><b>'+t.entrants.length+'人</b></div></div><div class="tour-steps">'+rounds.map(x=>'<div class="'+x.status+'"><i></i><small>'+x.label+'</small></div>').join('')+'</div><p class="muted">'+(done?(past?'終了日時：'+tourDateTime(Tour.tournamentEnd(t)):'次回開始：'+tourDateTime(Tour.nextStart(t))):'残り '+left+' · 締切 '+tourDateTime(rounds[r].end))+'</p>'+(done?tourPlacements(t,rounds,s.now):'')+'</section>';
+  const title='<section class="panel tour-panel"><div class="tour-row"><div><p class="muted">ポケロードトーナメント</p><h2>第'+t.id+'回 大会</h2><p class="muted">'+tourRange(t.start,Tour.tournamentEnd(t))+' · 日本時間</p></div>'+tourChip({text:done?'終了':'開催中',kind:done?'neutral':'active'})+'</div><div class="tour-info"><div><small>現在の回戦</small><b>'+ (done?'大会終了':rounds[r]?.thirdPlace?'決勝・3位決定戦':rounds[r]?.label||'開始前')+'</b>'+(!done&&r>=0?'<span class="tour-current-round-period">'+tourRange(rounds[r].start,rounds[r].end)+'</span>':'')+'</div>'+tourParticipantsInfo(t,participantsOpen)+'</div>'+tourParticipantsPanel(t,participantsOpen)+'<div class="tour-steps">'+rounds.map(x=>'<div class="'+x.status+'"><i></i><small>'+x.label+'</small><span class="tour-step-period">'+tourRange(x.start,x.end)+'</span></div>').join('')+'</div><p class="muted">'+(done?(past?'終了日時：'+tourDateTime(Tour.tournamentEnd(t)):'次回開始：'+tourDateTime(Tour.nextStart(t))):'残り '+left+' · 締切 '+tourDateTime(rounds[r].end))+'</p>'+(done?tourPlacements(t,rounds,s.now):'')+'</section>';
   el.innerHTML=history+title+(!past&&!done?tourMyMatch(t,rounds,s.now):'')+tourBracket(t,rounds)+(!past?entry:'')+tourRules();
  }
  const rules=el.querySelector('.tour-rules');if(rules)rules.open=detailsOpen;
  const entrantsDetails=el.querySelector('.tour-entrant-details');if(entrantsDetails)entrantsDetails.open=entrantsOpen;
  const bracket=el.querySelector('.tour-bracket-scroll');if(bracket)bracket.scrollLeft=scroll;
+ const steps=el.querySelector('.tour-steps');if(steps)steps.scrollLeft=stepsScroll;
  requestAnimationFrame(drawTourLines);
 }
 async function toggleTournamentEntry(){
@@ -1676,6 +1685,12 @@ for(const id of ['homeTournament','roadTournamentContent']){
   if(b.dataset.tourAction==='open'){roadView='tournament';tourHistoryId=null;go('ranking')}
   if(b.dataset.tourAction==='entry')toggleTournamentEntry();
   if(b.dataset.tourAction==='auto')toggleTournamentAutoEntry();
+  if(b.dataset.tourAction==='participants'){
+   const panel=$('tourCurrentParticipants');if(!panel)return;
+   panel.hidden=!panel.hidden;
+   b.setAttribute('aria-expanded',String(!panel.hidden));
+   b.querySelector('.tour-participants-link').innerHTML=(panel.hidden?'一覧を見る':'一覧を閉じる')+' <span aria-hidden="true">⌄</span>';
+  }
  });
 }
 $('roadTournamentContent').addEventListener('change',e=>{if(e.target.id==='tourHistorySelect'){tourHistoryId=e.target.value?Number(e.target.value):null;renderTournamentPage()}});
