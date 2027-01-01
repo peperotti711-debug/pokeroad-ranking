@@ -24,6 +24,127 @@ const avatar=(p,uid,big=false)=>{
  return `<span class="avatar-frame ${big?'big':''} ${tier}"><img class="avatar ${big?'big':''}" src="${src}" alt="アイコン"></span>`;
 };
 function busy(btn,yes){btn.disabled=yes;}
+// Goal experience: device-local, per signed-in account. No new Firestore reads/writes.
+const GOAL_XP_PER_RUN=3900,GOAL_KEY='pokeroad-xp-goal-v1:',GOAL_MAX=Number.MAX_SAFE_INTEGER-1;
+let goalLastRender='',goalSubmitBusy=false;
+const goalNumber=n=>n.toLocaleString('ja-JP');
+function goalParse(value){
+ const n=Number(value);
+ return String(value).trim()!==''&&Number.isSafeInteger(n)&&n>0&&n<=GOAL_MAX?n:null;
+}
+function goalRuns(balance){return Math.max(0,Math.floor(balance/GOAL_XP_PER_RUN)+1)}
+function goalRead(uid){
+ const raw=localStorage.getItem(GOAL_KEY+uid);
+ if(raw===null)return null;
+ const g=JSON.parse(raw);
+ if(!g||typeof g.id!=='string'||goalParse(g.initial)===null||!Number.isSafeInteger(g.balance)||g.balance< -1||g.balance>g.initial||!Number.isSafeInteger(g.posted)||g.posted<0||!Number.isSafeInteger(g.manual)||g.manual<0||g.manual>g.initial+1||!['active','paused','achieved'].includes(g.status)||!Array.isArray(g.credited)||g.credited.some(x=>typeof x!=='string')||(g.status==='achieved')!==(goalRuns(g.balance)===0))throw Error('目標データが正しくありません');
+ return g;
+}
+function goalWrite(uid,g){if(g===null)localStorage.removeItem(GOAL_KEY+uid);else localStorage.setItem(GOAL_KEY+uid,JSON.stringify(g))}
+function goalLock(uid,fn){
+ // Serialize same-browser tabs where Web Locks is supported; otherwise each
+ // synchronous change still reads the latest saved record before writing.
+ if(typeof navigator!=='undefined'&&navigator.locks?.request)return navigator.locks.request(GOAL_KEY+uid,fn);
+ return Promise.resolve().then(fn);
+}
+function goalStart(uid,xp){
+ return goalLock(uid,()=>{if(goalParse(xp)===null||goalRead(uid))return false;
+ goalWrite(uid,{id:crypto.randomUUID(),initial:xp,balance:xp,posted:0,manual:0,status:'active',credited:[]});return true});
+}
+function goalCredit(uid,xp,postId=null,expectedId=null){
+ return goalLock(uid,()=>{
+  const g=goalRead(uid);
+  if(!g||g.status!=='active'||goalParse(xp)===null||(expectedId!==null&&g.id!==expectedId)||(postId!==null&&g.credited.includes(postId)))return false;
+  g.balance=Math.max(-1,g.balance-xp);
+  if(postId!==null){g.posted++;g.credited.push(postId)}else g.manual=Math.min(g.initial+1,g.manual+xp);
+  if(goalRuns(g.balance)===0)g.status='achieved';
+  goalWrite(uid,g);return true;
+ });
+}
+function goalTransition(uid,action,expectedId){
+ return goalLock(uid,()=>{
+  const g=goalRead(uid);if(!g||g.id!==expectedId)return false;
+  if(action==='pause'&&g.status==='active')g.status='paused';
+  else if(action==='resume'&&g.status==='paused')g.status='active';
+  else if((action==='clear'&&g.status==='paused')||(action==='finish'&&g.status==='achieved')){goalWrite(uid,null);return true}
+  else return false;
+  goalWrite(uid,g);return true;
+ });
+}
+function goalPostToken(uid){
+ try{const g=goalRead(uid);return g?.status==='active'?g.id:null}catch(e){return null}
+}
+async function goalPostSaved(uid,id,postId){
+ // This hook is called only after Firestore acknowledges an actual PokéRoad post.
+ if(!id)return true;
+ try{await goalCredit(uid,GOAL_XP_PER_RUN,postId,id);return true}
+ catch(e){console.warn('Goal progress save failed',e);return false}
+}
+
+function renderGoal(force=false){
+ if(!user)return;
+ const el=$('homeGoal');if(!el)return;
+ let g;try{g=goalRead(user.uid)}catch(e){
+  el.innerHTML='<div class="goal-heading"><h2>目標経験値</h2></div><p class="muted">この端末で目標を保存できません。ブラウザの保存設定を確認してください。</p>';
+  goalLastRender='';return;
+ }
+ const key=user.uid+':'+JSON.stringify(g);
+ if(!force&&goalLastRender===key&&el.innerHTML)return;
+ goalLastRender=key;
+ if(!g){
+  el.innerHTML='<div class="goal-heading"><h2><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>目標経験値</h2></div><form id="goalStartForm" class="goal-input-form"><label for="goalInput">目標経験値を入力</label><div class="goal-input-row"><input id="goalInput" type="number" inputmode="numeric" min="1" max="9007199254740990" step="1" placeholder="例：39000" required><button class="goal-primary" type="submit">設定</button></div><div class="goal-estimate"><span>目標完走回数</span><strong id="goalEstimate">— 回</strong></div></form><p class="goal-device-note muted">この端末の投稿を集計します。</p>';
+  return;
+ }
+ const remaining=goalRuns(g.balance),total=goalRuns(g.initial),pct=Math.min(100,Math.max(0,(total-remaining)/total*100)),paused=g.status==='paused',achieved=g.status==='achieved';
+ const heading='<div class="goal-heading"><h2><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>目標経験値</h2>'+(achieved?'':('<span class="goal-state '+(paused?'paused':'active')+'">'+(paused?'停止中':'集計中')+'</span>'))+'</div>';
+ if(achieved){
+  el.innerHTML=heading+'<div class="goal-achieved" role="status"><span class="goal-achieved-title">目標達成！</span><span class="goal-achieved-detail">目標経験値 '+goalNumber(g.initial)+' EXP</span><div class="goal-achieved-progress"><span></span></div><span class="goal-achieved-detail">残り目標完走回数　0回</span></div><button type="button" class="goal-primary goal-finish" data-goal-action="finish">完了</button>';
+  return;
+ }
+ el.innerHTML=heading+'<div class="goal-stats"><div><small>残り目標経験値</small><strong>'+goalNumber(Math.max(0,g.balance))+'<span> EXP</span></strong></div><div class="goal-remaining"><small>目標完走回数（残り）</small><strong>'+goalNumber(remaining)+'<span> / '+goalNumber(total)+' 回</span></strong></div></div><div class="goal-progress" role="progressbar" aria-label="目標完走回数の進捗" aria-valuemin="0" aria-valuemax="'+total+'" aria-valuenow="'+(total-remaining)+'"><span style="width:'+pct+'%"></span></div><div class="goal-progress-meta"><span>完走投稿 '+goalNumber(g.posted)+' 回</span><span>手動加算 '+goalNumber(g.manual)+' EXP</span></div>'+(g.balance===0?'<p class="goal-boundary muted">計算式の「＋1」により、残り1回です。</p>':'')+(paused?'<p class="goal-paused-note muted">集計を停止しています。停止中の投稿はカウントされません。</p><div class="goal-bottom"><button class="goal-primary" type="button" data-goal-action="resume">集計を再開</button><button class="goal-secondary" type="button" data-goal-action="clear">目標を解除</button></div>':'<form id="goalManualForm" class="goal-input-form goal-manual"><label for="goalManualInput">未完走で獲得した経験値を入力</label><div class="goal-input-row goal-manual-row"><input id="goalManualInput" type="number" inputmode="numeric" min="1" max="9007199254740990" step="1" placeholder="獲得経験値" required><button type="submit" class="goal-primary">減らす</button><button type="button" class="goal-secondary goal-stop" data-goal-action="pause">集計を停止</button></div></form>');
+}
+
+function bindGoal(){
+ const el=$('homeGoal');
+ el.addEventListener('input',e=>{
+  if(e.target.id!=='goalInput')return;
+  const n=goalParse(e.target.value);
+  $('goalEstimate').textContent=n===null?'— 回':goalNumber(goalRuns(n))+' 回';
+ });
+ el.addEventListener('submit',async e=>{
+  if(e.target.id!=='goalStartForm'&&e.target.id!=='goalManualForm')return;
+  e.preventDefault();if(!user||goalSubmitBusy)return;
+  const uid=user.uid,starting=e.target.id==='goalStartForm',n=goalParse($(starting?'goalInput':'goalManualInput').value);
+  if(n===null){notify('1以上の整数を入力してください。');return}
+  goalSubmitBusy=true;
+  try{
+   const g=starting?null:goalRead(uid);
+   const ok=starting?await goalStart(uid,n):g&&await goalCredit(uid,n,null,g.id);
+   if(user?.uid!==uid)return;
+   if(ok){renderGoal(true);notify(starting?'目標経験値の集計を開始しました。':goalNumber(n)+' EXP を反映しました。')}
+   else{renderGoal(true);notify('目標の状態が変わりました。もう一度確認してください。')}
+  }catch(e){if(user?.uid===uid)notify('目標経験値を保存できませんでした。端末の保存設定を確認してください。')}
+  finally{goalSubmitBusy=false}
+ });
+ el.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-goal-action]');if(!b||!user||b.disabled)return;
+  const uid=user.uid,action=b.dataset.goalAction;
+  try{
+   const g=goalRead(uid);if(!g)return;
+   if(action==='clear'&&!confirm('設定中の目標を解除しますか？'))return;
+   b.disabled=true;
+   const ok=await goalTransition(uid,action,g.id);
+   if(user?.uid===uid){renderGoal(true);if(!ok)notify('目標の状態が変わりました。もう一度確認してください。')}
+  }catch(e){if(user?.uid===uid)notify('目標経験値を保存できませんでした。')}
+  finally{b.disabled=false}
+ });
+ window.addEventListener('storage',e=>{
+  if(user&&(e.key===GOAL_KEY+user.uid||e.key===null)&&page==='home'&&!uxMode)renderGoal();
+ });
+}
+// End goal experience integration.
+
+
 // Prefer the HTML decoder; validate actual pixels before accepting any decoder.
 function imageHasPixels(source){
   const c=document.createElement('canvas');c.width=64;c.height=64;
@@ -636,7 +757,7 @@ function podiumCard(label,rows,format,ux=false){
  return `<div class="podium-card compact-five"><div class="podium-label">${label}</div>${Array.from({length:5},(_,i)=>{const r=sorted[i],rank=r?sorted.findIndex(x=>x.value===r.value)+1:i+1,c=['#ffdc70','#d7dfed','#dfa57a'][rank-1]||'#aab7ce';return `<div class="five-row" style="--medal:${c}"><b>${rank}位</b>${r?`<button class="person five-person" data-uid="${safe(r.uid)}" data-podium-view="${ux?'ux':'road'}">${avatar(profiles[r.uid]||{},r.uid)}<span>${safe(profiles[r.uid]?.name||'ユーザー')}</span></button>`:'<span class="five-person">—</span>'}<strong>${r?format(r.value):'—'}</strong></div>`}).join('')}</div>`;
 }
 function renderPodiums(){const el=$('podiumContent');if(!el)return;const counts=podiumCounts(posts.filter(p=>monthKey(dateOf(p))===currentSeasonMonth()));const unique=[...new Map(uxPosts.filter(p=>activeStage(p.stageIndex)).map(p=>[JSON.stringify([p.uid,p.stageIndex]),p])).values()];el.innerHTML=podiumTab==='road'?podiumCard('今月の完走数',counts,n=>n+'回')+podiumCard('自己ベスト（残り手数）',ranking(null,null,true).map(p=>({uid:p.uid,value:p.moves})),n=>n+'手'):podiumCard('クリア数',podiumUxReady?podiumCounts(unique):[],n=>n+' / '+uxStageOrder.length,true)+podiumCard('レート',podiumUxReady?uxRateRows():[],n=>n.toFixed(2)+'pt',true);document.querySelectorAll('[data-podium-tab]').forEach(b=>{const active=b.dataset.podiumTab===podiumTab;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}
-function render(){if(!user)return;updateHeaderAvatar();renderAnnouncements();updateUnread();renderRewards();if(page==='home'&&!uxMode){renderPodiums();renderHomeLogs();renderHomeTournament();renderChatPreview();}if(page==='ranking')renderRoadView();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
+function render(){if(!user)return;updateHeaderAvatar();renderAnnouncements();updateUnread();renderRewards();if(page==='home'&&!uxMode){renderPodiums();renderHomeLogs();renderGoal();renderHomeTournament();renderChatPreview();}if(page==='ranking')renderRoadView();if(page==='feed')renderRoadFeed();if(page==='notifications')renderNotifications();if(page==='admin')renderAdmin();if(page==='profile')renderProfile();if(page==='settings')populateSettings()}
 function openUserProfile(uid,view='road'){
  if(!user||!uid)return;
  profileUid=uid;roadProfileView=view==='ux'?'ux':'road';
@@ -824,7 +945,7 @@ async function verifyFinishImage(file){
   }finally{bitmap.close?.()}
 }
 
-async function submitPost(){const b=$('submitPost'),file=$('postImage').files[0],num=Number($('moves').value),cat=$('category').value;if(!file)return notify('完走した瞬間の画像を選んでください');if($('moves').value.trim()===''||!Number.isInteger(num)||num<0||num>9999)return notify('残り手数を0〜9999の整数で入力してください');if(!categories.includes(cat))return;busy(b,true);notify('投稿画像の文字を確認しています…');try{await verifyFinishImage(file);const image=await uploadImage(file,`posts/${user.uid}/${crypto.randomUUID()}.jpg`,{original:true});await addDoc(collection(db,'posts'),{uid:user.uid,image,moves:num,category:cat,createdAt:serverTimestamp()});$('postImage').value='';$('moves').value='';show('postPreview',false);notify('投稿しました！');go('ranking')}catch(e){notify('投稿に失敗：'+errorText(e))}finally{busy(b,false)}}
+async function submitPost(){const b=$('submitPost'),file=$('postImage').files[0],num=Number($('moves').value),cat=$('category').value;if(!file)return notify('完走した瞬間の画像を選んでください');if($('moves').value.trim()===''||!Number.isInteger(num)||num<0||num>9999)return notify('残り手数を0〜9999の整数で入力してください');if(!categories.includes(cat)||b.disabled||!user)return;const uid=user.uid,goalId=goalPostToken(uid);busy(b,true);notify('投稿画像の文字を確認しています…');try{await verifyFinishImage(file);if(user?.uid!==uid)throw Error('アカウントが変更されました');const image=await uploadImage(file,`posts/${uid}/${crypto.randomUUID()}.jpg`,{original:true});if(user?.uid!==uid)throw Error('アカウントが変更されました');const ref=await addDoc(collection(db,'posts'),{uid,image,moves:num,category:cat,createdAt:serverTimestamp()});const goalSaved=await goalPostSaved(uid,goalId,ref.id);if(user?.uid!==uid)return;$('postImage').value='';$('moves').value='';show('postPreview',false);notify(goalSaved?'投稿しました！':'投稿しましたが、目標経験値の更新を保存できませんでした。');go('ranking')}catch(e){notify('投稿に失敗：'+errorText(e))}finally{busy(b,false)}}
 async function saveProfile(){const b=$('saveProfile'),name=$('editName').value.trim(),file=$('editAvatar').files[0];if(!name)return notify('名前を入力してください');const links=[];for(let i=1;i<=3;i++){const raw=$('social'+i).value.trim();if(!raw)continue;try{const url=new URL(raw);if(url.protocol!=='https:'||!url.hostname.includes('.'))throw Error();if(raw.length>500)throw Error();links.push(url.href)}catch{return notify('SNSリンク '+i+' は https:// から始まる正しいURLを入力してください')}}busy(b,true);try{const old=profiles[user.uid]||{};let avatarUrl=old.avatar||'';if(file)avatarUrl=await uploadImage(file,`avatars/${user.uid}/${Date.now()}.jpg`);await setDoc(doc(db,'profiles',user.uid),{name,avatar:avatarUrl,snsLinks:links},{merge:true});if(uxMode)openUserProfile(user.uid,'ux');notify('設定を保存しました')}catch(e){notify('保存に失敗：'+errorText(e))}finally{busy(b,false)}}
 
 function setupRateCalculator(){
@@ -1007,6 +1128,7 @@ function updateHeaderAvatar(){
 }
 function stageChoices(){const q=$('uxStageInput').value.trim().toLowerCase();$('uxStageChoices').innerHTML=sortStageIds(uxStageOrder,$('uxStageSort').value||'points').map(i=>({st:uxStages[i],i})).filter(({st})=>stageMatchesSearch(st,q)).map(({st,i})=>`<button type="button" data-stage-choice="${i}"><img src="${safe(st.img)}" alt="">${safe(st.name)} ${safe(st.stage)} ${stageKind(st)}</button>`).join('')||'<p>該当するステージがありません</p>';show('uxStageChoices')}
 function wire(){
+ bindGoal();
  $('globalUx').onclick=uxEnter;$('globalPlus').onclick=()=>{if(!$('postMenu').classList.contains('hidden'))return closePostMenu();show('postMenu');show('postShade');$('globalPlus').textContent='×';$('globalPlus').setAttribute('aria-expanded','true')};$('postShade').onclick=closePostMenu;$('postRoad').onclick=()=>go('composer');$('postUx').onclick=()=>{uxEnter();uxStageIndex=-1;uxFormOpen();};$('uxStageInput').onfocus=()=>{if(!uxEditing){$('uxStageInput').select();stageChoices()}};$('uxStageInput').oninput=()=>{uxStageIndex=-1;stageChoices()};$('uxStageChoices').onclick=e=>{const b=e.target.closest('[data-stage-choice]');if(!b)return;uxStageIndex=Number(b.dataset.stageChoice);$('uxStageInput').value=stageChoiceLabel(uxStages[uxStageIndex]);show('uxStageChoices',false)};document.addEventListener('keydown',e=>{if(e.key==='Escape')closePostMenu()});
 
  uxWire();
@@ -1023,7 +1145,7 @@ function wire(){
 function finishStartup(){clearTimeout(window.startupTimer);const el=$('startupLoading');if(el){el.classList.add('done');setTimeout(()=>el.remove(),220)}}
 $('homeRefresh').onclick=()=>refreshCoreFromButton($('homeRefresh'),'データを更新しました！');
 document.querySelectorAll('[data-notice-tab]').forEach(b=>b.onclick=()=>{noticeTab=b.dataset.noticeTab;const road=noticeTab==='road';show('notificationsList',road);show('updateNoticeList',!road);document.querySelectorAll('[data-notice-tab]').forEach(t=>{t.classList.toggle('active',t===b);t.setAttribute('aria-selected',String(t===b))});updateUnread()});
-$('adminAccountSearch').oninput=renderAccounts;document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.road-chat-bubble[data-ux-stage]')){e.preventDefault();uxOpenStage(Number(e.target.dataset.uxStage))}});wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup');finishStartup()}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{stopTournamentData();stopCoreData();stopAnnouncements();stopChat();stopSiteSettings();if($('logsDialog').open)$('logsDialog').close();user=u;profileUid=null;uxProfileUid=null;unreadLoaded=false;podiumUxReady=false;uxPosts=[];isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){podiumUxReady=false;uxPosts=[];closePostMenu();uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);finishStartup();return}if(cardInfo||creatingAccount){finishStartup();return;}try{const token=await u.getIdTokenResult(true);if(user?.uid!==u.uid)return;isAdmin=token.claims.admin===true}catch(err){console.warn(err)}if(user?.uid!==u.uid)return;show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await Promise.all([startSiteSettings(u.uid),load()]);if(user?.uid!==u.uid)return;startAnnouncements();go(page);finishStartup();await showLastMonthOnce()}catch(e){if(user?.uid===u.uid){go('home');notify('データ読み込みに失敗：'+errorText(e))}}finally{finishStartup()}})}catch(e){show('setup');notify(errorText(e));finishStartup()}}
+$('adminAccountSearch').oninput=renderAccounts;document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.road-chat-bubble[data-ux-stage]')){e.preventDefault();uxOpenStage(Number(e.target.dataset.uxStage))}});wire();refreshLoginId();if(firebaseConfig.apiKey==='YOUR_API_KEY'){show('setup');finishStartup()}else{try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,async u=>{stopTournamentData();stopCoreData();stopAnnouncements();stopChat();stopSiteSettings();if($('logsDialog').open)$('logsDialog').close();user=u;goalLastRender='';profileUid=null;uxProfileUid=null;unreadLoaded=false;podiumUxReady=false;uxPosts=[];isAdmin=false;adminMode=false;show('adminTab',false);show('adminBadge',false);show('logout',false);$('adminModeBtn').textContent='通常モード';$('adminModeBtn').classList.remove('mode-on');$('adminModeBtn').setAttribute('aria-pressed','false');if(!u){podiumUxReady=false;uxPosts=[];closePostMenu();uxMode=false;document.body.classList.remove('ux-active');show('uxRoot',false);show('uxTopBar',false);show('uxNav',false);show('siteHeader',false);show('auth');show('app',false);show('nav',false);show('cardSection',false);finishStartup();return}if(cardInfo||creatingAccount){finishStartup();return;}try{const token=await u.getIdTokenResult(true);if(user?.uid!==u.uid)return;isAdmin=token.claims.admin===true}catch(err){console.warn(err)}if(user?.uid!==u.uid)return;show('adminTab',isAdmin&&adminMode);show('adminBadge',isAdmin&&adminMode);show('auth',false);show('app');show('nav');try{await Promise.all([startSiteSettings(u.uid),load()]);if(user?.uid!==u.uid)return;startAnnouncements();go(page);finishStartup();await showLastMonthOnce()}catch(e){if(user?.uid===u.uid){go('home');notify('データ読み込みに失敗：'+errorText(e))}}finally{finishStartup()}})}catch(e){show('setup');notify(errorText(e));finishStartup()}}
 
 
 // Refresh the full historical feed using the same Firestore collections as the rest of the site.
