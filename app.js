@@ -1127,8 +1127,79 @@ function updateHeaderAvatar(){
  b.insertAdjacentHTML('beforeend',avatar(owner,user.uid));if(svg)svg.style.display='none';
 }
 function stageChoices(){const q=$('uxStageInput').value.trim().toLowerCase();$('uxStageChoices').innerHTML=sortStageIds(uxStageOrder,$('uxStageSort').value||'points').map(i=>({st:uxStages[i],i})).filter(({st})=>stageMatchesSearch(st,q)).map(({st,i})=>`<button type="button" data-stage-choice="${i}"><img src="${safe(st.img)}" alt="">${safe(st.name)} ${safe(st.stage)} ${stageKind(st)}</button>`).join('')||'<p>該当するステージがありません</p>';show('uxStageChoices')}
+// Type matchup integration: no database access.
+// Attack rows follow the user's supplied 18-type chart.
+// The chart's triangle and X are intentionally merged into いまひとつ.
+const matchupTypes=[
+ ['normal','ノーマル','#767a83'],['fire','ほのお','#b8473c'],['water','みず','#28649f'],['electric','でんき','#967219'],
+ ['grass','くさ','#477d37'],['ice','こおり','#217c92'],['fighting','かくとう','#a86432'],['poison','どく','#8e4b91'],
+ ['ground','じめん','#926638'],['flying','ひこう','#536ca6'],['psychic','エスパー','#b54d76'],['bug','むし','#587e2d'],
+ ['rock','いわ','#8b7048'],['ghost','ゴースト','#635097'],['dragon','ドラゴン','#4c57a5'],['dark','あく','#554d55'],
+ ['steel','はがね','#647988'],['fairy','フェアリー','#a34c80']
+];
+const matchupChart={
+ normal:{strong:[],weak:['rock','steel','ghost']},
+ fire:{strong:['grass','ice','bug','steel'],weak:['fire','water','rock','dragon']},
+ water:{strong:['fire','ground','rock'],weak:['water','grass','dragon']},
+ electric:{strong:['water','flying'],weak:['electric','grass','dragon','ground']},
+ grass:{strong:['water','ground','rock'],weak:['fire','grass','poison','flying','bug','dragon','steel']},
+ ice:{strong:['grass','ground','flying','dragon'],weak:['fire','water','ice','steel']},
+ fighting:{strong:['normal','ice','rock','dark','steel'],weak:['poison','flying','psychic','bug','fairy','ghost']},
+ poison:{strong:['grass','fairy'],weak:['poison','ground','rock','ghost','steel']},
+ ground:{strong:['fire','electric','poison','rock','steel'],weak:['grass','bug','flying']},
+ flying:{strong:['grass','fighting','bug'],weak:['electric','rock','steel']},
+ psychic:{strong:['fighting','poison'],weak:['psychic','steel','dark']},
+ bug:{strong:['grass','psychic','dark'],weak:['fire','fighting','poison','flying','ghost','steel','fairy']},
+ rock:{strong:['fire','ice','flying','bug'],weak:['fighting','ground','steel']},
+ ghost:{strong:['psychic','ghost'],weak:['dark','normal']},
+ dragon:{strong:['dragon'],weak:['steel','fairy']},
+ dark:{strong:['psychic','ghost'],weak:['fighting','dark','fairy']},
+ steel:{strong:['ice','rock','fairy'],weak:['fire','water','electric','steel']},
+ fairy:{strong:['fighting','dragon','dark'],weak:['fire','poison','steel']}
+};
+const matchupById=new Map(matchupTypes.map(t=>[t[0],t]));
+const matchupText={strong:'ばつぐん',weak:'いまひとつ',neutral:'等倍'};
+function typeEffect(attack,defense){
+ const row=matchupChart[attack];
+ if(!row||!matchupById.has(defense))return null;
+ return row.strong.includes(defense)?'strong':row.weak.includes(defense)?'weak':'neutral';
+}
+function typeBadge(id){
+ const t=matchupById.get(id);
+ return t?'<span class="type-badge" style="--type-color:'+t[2]+'">'+t[1]+'</span>':'';
+}
+function setupTypeMatchup(){
+ const tool=document.getElementById('typeMatchupTool');
+ if(!tool)return;
+ const slots=Array.from({length:4},(_,i)=>document.getElementById('typeSlot'+i));
+ const reset=document.getElementById('typeReset'),results=document.getElementById('typeResults'),
+ status=document.getElementById('typeSelectionStatus'),head=document.getElementById('typeTableHead'),body=document.getElementById('typeTableBody');
+ const options='<option value="">タイプを選択</option>'+matchupTypes.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('');
+ slots.forEach(s=>{s.innerHTML=options;s.value='';s.addEventListener('change',update)});
+ reset.addEventListener('click',()=>{slots.forEach(s=>s.value='');update();slots[0].focus()});
+ function update(){
+  const chosen=slots.map(s=>matchupById.has(s.value)?s.value:'');
+  slots.forEach((s,i)=>{
+   const selected=matchupById.get(chosen[i]);
+   s.style.setProperty('--type-color',selected?selected[2]:'var(--type-line)');
+   s.classList.toggle('type-selected',!!selected);
+  });
+  const count=chosen.filter(Boolean).length;
+  reset.disabled=count===0;
+  const ready=count===4;
+  status.textContent=ready?'4枠の相性を表示しています。':(count?count+' / 4枠 選択済み — 残り'+(4-count)+'枠を選択':'4枠を選択すると相性を表示します。');
+  results.hidden=!ready;
+  if(!ready){head.innerHTML='';body.innerHTML='';return}
+  head.innerHTML='<tr><th scope="col" class="type-def-head">防御側<br>タイプ</th>'+chosen.map((id,i)=>'<th scope="col"><small>'+(i+1)+'枠目</small>'+typeBadge(id)+'</th>').join('')+'</tr>';
+  body.innerHTML=matchupTypes.map(([defense])=>'<tr><th scope="row">'+typeBadge(defense)+'</th>'+chosen.map(attack=>{const effect=typeEffect(attack,defense);return '<td class="type-'+effect+'">'+matchupText[effect]+'</td>'}).join('')+'</tr>').join('');
+ }
+ update();
+}
+
+// End type matchup integration.
 function wire(){
  bindGoal();
+ setupTypeMatchup();
  $('globalUx').onclick=uxEnter;$('globalPlus').onclick=()=>{if(!$('postMenu').classList.contains('hidden'))return closePostMenu();show('postMenu');show('postShade');$('globalPlus').textContent='×';$('globalPlus').setAttribute('aria-expanded','true')};$('postShade').onclick=closePostMenu;$('postRoad').onclick=()=>go('composer');$('postUx').onclick=()=>{uxEnter();uxStageIndex=-1;uxFormOpen();};$('uxStageInput').onfocus=()=>{if(!uxEditing){$('uxStageInput').select();stageChoices()}};$('uxStageInput').oninput=()=>{uxStageIndex=-1;stageChoices()};$('uxStageChoices').onclick=e=>{const b=e.target.closest('[data-stage-choice]');if(!b)return;uxStageIndex=Number(b.dataset.stageChoice);$('uxStageInput').value=stageChoiceLabel(uxStages[uxStageIndex]);show('uxStageChoices',false)};document.addEventListener('keydown',e=>{if(e.key==='Escape')closePostMenu()});
 
  uxWire();
